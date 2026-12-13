@@ -2,7 +2,7 @@
 
 仓库：https://github.com/LitchiCherry/HC620-Helper
 
-源码与版本化 FPK 发布到本仓库；安装包在 releases/ 目录，可从 README 下载。上传前检查 README、THIRD_PARTY_NOTICES、LICENSE 和 SECURITY。
+源码提交到仓库；安装包及 SHA256 校验文件仅作为 GitHub Releases 附件发布，不提交到源码目录。上传前检查 README、THIRD_PARTY_NOTICES、LICENSE 和 SECURITY。
 
 ## 导入源码
 
@@ -25,7 +25,7 @@ git push -u origin main
 - 标题：`HC620 Helper 1.0.6`。
 - 正文：`dist/RELEASE_NOTES.md`。
 - 附件：版本化 FPK、`HC620-Helper-1.0.6-source.zip` 和 `SHA256SUMS.txt`。
-- 当前仓库 releases/ 中保留 FPK；GitHub 自动生成的源码归档也会包含已提交的安装包。维护者还可以单独建立 Release 并上传附件。
-- 当前 CI 只做无真实磁盘写入的自动化检查；它不下载 fnpack、不自动发布，也不证明实际 fnOS 挂载/整理已验证。首次推送后的远程 CI 尚需观察结果。
+- 安装包及校验文件上传到对应版本的 Release，不在源码中保留副本。GitHub 自动提供标签对应的源码归档；如另行上传源码 ZIP，应从不含构建产物的源码目录生成。
+- 当前 CI 只做无真实磁盘写入的自动化检查；它不下载 fnpack、不自动发布，也不证明实际 fnOS 挂载/整理已验证。每次发布前检查对应提交的 CI 结果。
 
 发布后检查关于页链接可访问，确认 README 的来源和许可链接有效，再通知使用者。

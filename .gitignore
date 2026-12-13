@@ -2,9 +2,9 @@
 __pycache__/
 *.py[cod]
 *.fpk
-!releases/*.fpk
 *.zip
 dist/
+releases/
 app/server/bin/
 **/dev-data/
 *.log

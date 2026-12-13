@@ -1,11 +1,6 @@
 # HC620 Helper
 
-安装包：[HC620-Helper-1.0.6-x86_64.fpk](releases/HC620-Helper-1.0.6-x86_64.fpk) · [SHA256 校验](releases/SHA256SUMS.txt)
-
-
 面向飞牛 fnOS 的外接硬盘挂载与 HM-SMR 空间整理工具。
-
-项目地址：[LitchiCherry/HC620-Helper](https://github.com/LitchiCherry/HC620-Helper)
 
 ## 功能
 
@@ -18,7 +13,7 @@
 
 ## 安装与升级
 
-从本仓库 README 的安装包链接获取 `HC620-Helper-<版本>-x86_64.fpk`，在 fnOS 应用中心手动安装。
+从 [Releases](https://github.com/LitchiCherry/HC620-Helper/releases) 下载 `HC620-Helper-<版本>-x86_64.fpk`，在 fnOS 应用中心手动安装。
 
 从旧挂载助手升级时选择保留配置。显示名称是 HC620 Helper，应用 ID 仍为 `hc620bind`，不是另外安装一份服务。若此前安装了独立 HM-SMR 助手，请先停止独立版；新版检测到其仍运行时会禁止提交整理任务。独立版的旧设置、历史和日志不会自动迁入，也不会被删除。
 
@@ -66,7 +61,7 @@ GO_BIN=/absolute/path/to/go ./scripts/build.sh
 
 **挂载模块直接复用了 [ixuan789/fnos-automount](https://github.com/ixuan789/fnos-automount) 的部分代码与结构。** 原版权为 Moeta Chen，原 MIT LICENSE 保留。本项目在此基础上扩展按 SN 改名、映射回退、诊断与模块整合。
 
-磁盘整理移植自同一开发工作区的独立 HM-SMR 助手 1.1.7；不是另一个已核实的外部 GitHub 项目。Go、Linux/F2FS、Python、fnOS、util-linux 和 fnpack 的关系分别列在 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，不将系统依赖误称为随包源码，也不声称本项目全部从零原创。
+Go、Linux/F2FS、Python、fnOS、util-linux 和 fnpack 的关系分别列在 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，不将系统依赖误称为随包源码，也不声称本项目全部从零原创。
 
 [LICENSE](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md) · [来源核对](docs/PROVENANCE.md) · [更新记录](CHANGELOG.md)
 
