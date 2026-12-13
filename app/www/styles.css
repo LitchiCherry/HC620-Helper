@@ -296,6 +296,8 @@ body[theme-mode="dark"] { --semi-color-app: #11151d; --semi-color-app-container:
 
 /* Compact configuration view: the disk list begins immediately below the header. */
 .header-actions { display:flex; align-items:center; gap:12px; min-width:0; }
+.refresh-button { width:32px;min-width:32px;padding:0;display:inline-grid;place-items:center; }
+.refresh-button svg { width:20px;height:20px; }
 #lastRefresh { font-size:12px; white-space:nowrap; }
 .content-header { height:52px; min-height:52px; padding:0 18px; }
 .view-scroll { padding:14px 18px 20px; }

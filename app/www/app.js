@@ -78,6 +78,13 @@ function toast(message, type = "info") {
 
 function setBusy(button, busy, label) {
   if (!button) return;
+  if (button.id === "refreshButton") {
+    button.disabled = busy;
+    button.setAttribute("aria-busy", String(busy));
+    button.setAttribute("aria-label", busy ? "刷新中" : "刷新");
+    button.title = busy ? "刷新中" : "刷新";
+    return;
+  }
   if (busy) {
     button.dataset.content = button.innerHTML;
     button.textContent = label || "处理中...";

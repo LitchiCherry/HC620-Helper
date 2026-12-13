@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>HC620 Helper</title>
   <link rel="icon" href="/app/hc620bind/icon.png?v=1.0.1">
-  <link rel="stylesheet" href="/app/hc620bind/styles.css">
+  <link rel="stylesheet" href="/app/hc620bind/styles.css?v=1.0.9">
 </head>
 <body>
   <script>
@@ -46,13 +46,13 @@
         <nav id="diskTabs" class="header-tabs" aria-label="磁盘整理切换" hidden>
           <button class="disk-tab active" type="button" data-page="overview" aria-selected="true">磁盘整理</button>
           <button class="disk-tab" type="button" data-page="history" aria-selected="false">整理记录</button>
-          <button class="disk-tab" type="button" data-page="logs" aria-selected="false">日志</button>
+          <button class="disk-tab" type="button" data-page="logs" aria-selected="false">服务日志</button>
         </nav>
         <div id="aboutHeading" class="content-tab" hidden>关于</div>
         <div class="header-actions">
           <button id="exportLogsBtn" class="secondary" type="button" hidden>导出日志</button>
           <span id="lastRefresh" class="meta"></span>
-          <button id="refreshButton" class="primary" type="button">刷新</button>
+          <button id="refreshButton" class="primary refresh-button" type="button" title="刷新" aria-label="刷新"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1.5 7M20 4v6h-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         </div>
       </header>
       <section id="devicesView" class="view active">
@@ -156,6 +156,6 @@ SOFTWARE.
   </dialog>
 
   <div id="toastRegion" class="toast-region" aria-live="polite" aria-atomic="true"></div>
-  <script src="/app/hc620bind/app.js" defer></script>
+  <script src="/app/hc620bind/app.js?v=1.0.9" defer></script>
 </body>
 </html>
