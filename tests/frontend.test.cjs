@@ -126,3 +126,40 @@ test('about shows independent local and GitHub versions without comparing them',
  assert.equal(nodes['#currentVersion'].textContent,'1.0.7');
  assert.equal(nodes['#latestVersion'].textContent,'GitHub unavailable');
 });
+
+test('mount refresh timestamp survives navigation and failed refreshes',async()=>{
+ const ctx=context(),nodes={};
+ for(const id of ['#mountTabs','#diskTabs','#diskView','#aboutView','#aboutHeading','#refreshButton','#exportLogsBtn','#lastRefresh'])nodes[id]={};
+ nodes['#diskFrame']={dataset:{src:'/disk/'},getAttribute(){return 'loaded'},contentWindow:{postMessage(){}}};
+ ctx.document.querySelector=s=>nodes[s];ctx.document.querySelectorAll=()=>[];ctx.location={origin:'https://nas.test'};
+ vm.runInContext(`renderDevices=()=>{};renderEvents=()=>{};captureDrafts=()=>{};toast=()=>{};
+ request=async path=>path==='/status'?{uid:'1000',config:{rules:{}}}:path==='/devices'?{devices:[]}:{events:[]};`,ctx);
+ await vm.runInContext('loadAll()',ctx);
+ const first=nodes['#lastRefresh'].textContent;
+ assert.match(first,/^更新于 /,'initial automatic load must show a timestamp even with no disks');
+ vm.runInContext("diskStatus='磁盘状态'; switchModule('disk')",ctx);
+ assert.equal(nodes['#lastRefresh'].textContent,'磁盘状态');
+ vm.runInContext("switchModule('mount');switchModule('about');switchModule('mount')",ctx);
+ assert.equal(nodes['#lastRefresh'].textContent,first);
+ vm.runInContext("request=async()=>{throw Error('offline')}",ctx);
+ await vm.runInContext('loadAll(false)',ctx);
+ assert.equal(nodes['#lastRefresh'].textContent,first+' · 刷新失败');
+ assert.equal(nodes['#lastRefresh'].title,'offline');
+ vm.runInContext("switchModule('disk')",ctx);
+ assert.equal(nodes['#lastRefresh'].textContent,'磁盘状态');assert.equal(nodes['#lastRefresh'].title,'');
+ vm.runInContext("switchModule('mount')",ctx);
+ assert.equal(nodes['#lastRefresh'].textContent,first+' · 刷新失败');
+});
+
+test('background mount refresh cannot overwrite disk status and is restored on return',async()=>{
+ const ctx=context(),nodes={};
+ for(const id of ['#mountTabs','#diskTabs','#diskView','#aboutView','#aboutHeading','#refreshButton','#exportLogsBtn','#lastRefresh'])nodes[id]={};
+ nodes['#diskFrame']={getAttribute(){return 'loaded'},contentWindow:{postMessage(){}}};
+ ctx.document.querySelector=s=>nodes[s];ctx.document.querySelectorAll=()=>[];ctx.location={origin:'https://nas.test'};
+ vm.runInContext(`renderDevices=()=>{};renderEvents=()=>{};captureDrafts=()=>{};
+ diskStatus='磁盘状态';switchModule('disk');request=async path=>path==='/status'?{config:{rules:{}}}:path==='/devices'?{devices:[]}:{events:[]};`,ctx);
+ await vm.runInContext('loadAll()',ctx);
+ assert.equal(nodes['#lastRefresh'].textContent,'磁盘状态');
+ vm.runInContext("switchModule('mount')",ctx);
+ assert.match(nodes['#lastRefresh'].textContent,/^更新于 /);
+});

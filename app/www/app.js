@@ -189,10 +189,6 @@ function renderDevices() {
   const cards = $("#deviceCards");
   cards.replaceChildren();
   $("#deviceEmpty").hidden = state.devices.length > 0;
-  if (currentModule === "mount") {
-  $("#lastRefresh").title = "";
-  $("#lastRefresh").textContent = `更新于 ${new Date().toLocaleTimeString("zh-CN", { hour12: false })}`;
-  }
 
   for (const device of state.devices) {
     const rule = state.rules?.[device.serial] || null;
@@ -330,9 +326,12 @@ async function loadAll(showError = true) {
     captureDrafts();
     renderDevices();
     renderEvents(events.events || []);
+    mountLastRefresh = `更新于 ${new Date().toLocaleTimeString("zh-CN", { hour12: false })}`;
+    mountRefreshError = "";
+    renderRefreshStatus();
   } catch (error) {
-    $("#lastRefresh").textContent = "刷新失败";
-    $("#lastRefresh").title = error.message;
+    mountRefreshError = error.message;
+    renderRefreshStatus();
     if (showError) toast(error.message, "error");
   } finally { refreshing = false; }
 }
@@ -543,6 +542,18 @@ let currentModule = "mount";
 let diskPage = "overview";
 let mountPage = "devices";
 let diskStatus = "";
+let mountLastRefresh = "";
+let mountRefreshError = "";
+function renderRefreshStatus() {
+  const label = $("#lastRefresh");
+  if (currentModule === "mount") {
+    label.textContent = [mountLastRefresh, mountRefreshError ? "刷新失败" : ""].filter(Boolean).join(" · ");
+    label.title = mountRefreshError;
+  } else {
+    label.textContent = currentModule === "disk" ? diskStatus : "";
+    label.title = "";
+  }
+}
 function sendDisk(message) { $("#diskFrame").contentWindow?.postMessage(message, location.origin); }
 function selectDiskTab(page) {
   diskPage = page;
@@ -567,7 +578,7 @@ function switchModule(module) {
   $("#lastRefresh").hidden = module === "about";
   $$(".view").forEach(view => view.classList.toggle("active",module === "mount" && view.id===`${mountPage}View`));
   $("#exportLogsBtn").hidden = module !== "mount" || mountPage !== "logs";
-  $("#lastRefresh").textContent = module === "disk" ? diskStatus : "";
+  renderRefreshStatus();
   if (module === "disk") {
     const frame = $("#diskFrame");
     if (!frame.getAttribute("src")) frame.src = frame.dataset.src;
@@ -586,7 +597,7 @@ function bindEvents() {
     if (event.data?.type === "hm-disk-page" && ["overview","history","logs"].includes(event.data.page)) selectDiskTab(event.data.page);
     if (event.data?.type === "hm-disk-status" && typeof event.data.text === "string") {
       diskStatus = event.data.text;
-      if (currentModule === "disk") $("#lastRefresh").textContent = diskStatus;
+      if (currentModule === "disk") renderRefreshStatus();
     }
   });
   $$(".tab").forEach((tab) => tab.addEventListener("click", async () => {

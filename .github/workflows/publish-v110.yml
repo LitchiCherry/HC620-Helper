@@ -1,0 +1,40 @@
+name: Publish 1.0.10
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/publish-v110.yml]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.13'
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: ./scripts/check.sh
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const crypto = require('crypto');
+            const repo = context.repo;
+            const blob = (await github.rest.git.getBlob({...repo, file_sha: '1a8eb130798a3db0ad069dd926c6702515427f77'})).data;
+            const data = Buffer.from(blob.content.replace(/\s/g,''), 'base64');
+            const sha = crypto.createHash('sha256').update(data).digest('hex');
+            if (sha !== '401ffe1ae010b2963935603292f81bc305b852d4d03734980a02340d600e7328') throw new Error('Package checksum mismatch');
+            const name = 'HC620-Helper-1.0.10-x86_64.fpk';
+            const release = (await github.rest.repos.createRelease({
+              ...repo, tag_name: 'v1.0.10', target_commitish: context.sha, name: 'HC620 Helper 1.0.10', draft: true,
+              body: fs.readFileSync('docs/RELEASE-v1.0.10.md', 'utf8')
+            })).data;
+            for (const [filename, bytes] of [[name,data],['SHA256SUMS.txt',Buffer.from(sha+'  '+name+'\n')]]) {
+              await github.rest.repos.uploadReleaseAsset({...repo, release_id: release.id, name:filename, data:bytes,
+                headers:{'content-type':'application/octet-stream','content-length':bytes.length}});
+            }
+            await github.rest.repos.updateRelease({...repo, release_id:release.id,draft:false,make_latest:'true'});
