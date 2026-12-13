@@ -19,7 +19,7 @@ jobs:
           node-version: '22'
       - name: Build and validate
         run: |
-          curl --fail --location --retry 3 https://static2.fnnas.com/fnpack/fnpack-1.3.3-linux-amd64 -o /tmp/fnpack
+          curl --fail --location --retry 3 https://static2.fnnas.com/fnpack/fnpack-1.2.3-linux-amd64 -o /tmp/fnpack
           chmod +x /tmp/fnpack
           FNPACK_BIN=/tmp/fnpack ./scripts/build.sh
           mkdir -p dist
