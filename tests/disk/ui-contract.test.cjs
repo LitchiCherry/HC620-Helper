@@ -1,0 +1,84 @@
+const test=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');
+const root=path.resolve(__dirname,'../../app/diskwww');const html=fs.readFileSync(path.join(root,'index.html'),'utf8');const js=fs.readFileSync(path.join(root,'app.js'),'utf8');
+test('all referenced UI IDs exist',()=>{for(const match of js.matchAll(/\$\('([^']+)'\)/g))assert.ok(html.includes(`id="${match[1]}"`),match[1]);});
+test('all local assets use gateway absolute URLs',()=>{for(const match of html.matchAll(/(?:src|href)="([^"]+)"/g))assert.ok(match[1].startsWith('/app/hc620bind/disk/'),match[1]);});
+test('interval controls match requested choices',()=>{for(const value of ['0','300','600','1800','3600'])assert.ok(html.includes(`value="${value}"`));});
+test('safe escaping handles disk metadata',()=>{assert.ok(js.includes('escapeHTML(x.model'));assert.ok(js.includes('escapeHTML(e.message)'));assert.ok(js.includes('escapeHTML(x.id)'));});
+test('zone details distinguish valid percentage from reclaimable percentage',()=>{
+ const vm=require('node:vm');const ctx={};vm.createContext(ctx);
+ vm.runInContext(js.slice(0,js.indexOf("$('disks').addEventListener"))+ '\nthis.helpers={regionCapacity,zoneWriteHint};',ctx);
+ const r={capacity:524288,cond:14,valid_bytes:268214272,invalid_bytes:221184,unwritten_bytes:0};
+ assert.match(ctx.helpers.regionCapacity(r.valid_bytes,r),/99\.92%/);
+ assert.match(ctx.helpers.regionCapacity(r.invalid_bytes,r),/0\.08%/);
+ assert.match(ctx.helpers.zoneWriteHint(r),/搬迁有效数据/);
+ assert.match(ctx.helpers.zoneWriteHint({...r,cond:4,unwritten_bytes:4096}),/可追加/);
+ assert.match(ctx.helpers.zoneWriteHint({...r,invalid_bytes:0}),/无无效空间/);
+});
+test('both GC modes show indeterminate kernel progress and actual scan progress',()=>{
+ const vm=require('node:vm');const elements=new Map();
+ const get=id=>{if(!elements.has(id))elements.set(id,{hidden:false,value:0,classList:{toggle(){}},removeAttribute(name){if(name==='value')this.value=undefined;}});return elements.get(id);};
+ const ctx={document:{getElementById:get},setTimeout(){return 1;}};vm.createContext(ctx);
+ vm.runInContext(js.slice(0,js.indexOf("$('disks').addEventListener"))+'\nthis.draw=renderGC;',ctx);
+ for(const scope of ['disk','zone']){
+  const task={id:scope,scope,zone:3390,state:'collecting',stage:'F2FS 正在整理',progress:null,started_at:new Date().toISOString(),rounds:1};
+  ctx.draw({gc_job:task});assert.equal(get('gcProgressBox').hidden,false);assert.equal(get('gcProgress').value,undefined);
+  ctx.draw({gc_job:{...task,state:'precheck',progress:34}});assert.equal(get('gcProgress').value,34);
+  ctx.draw({gc_job:{...task,state:'done',progress:100}});assert.equal(get('gcProgress').value,100);assert.equal(get('gcStop').hidden,true);
+  ctx.draw({gc_job:{...task,state:'error',progress:null}});assert.equal(get('gcProgress').value,0);
+ }
+});
+test('conventional zones are separate from unknown and incomplete subtotals stay visible',()=>{
+ const vm=require('node:vm');const ctx={};vm.createContext(ctx);
+ vm.runInContext(js.slice(0,js.indexOf("$('disks').addEventListener"))+'\nthis.helpers={knownBytes,zoneWriteHint};',ctx);
+ assert.equal(ctx.helpers.knownBytes(0,true),'0 B');
+ assert.equal(ctx.helpers.knownBytes(1024,false),'已知 1.0 KiB');
+ assert.match(ctx.helpers.zoneWriteHint({type:1}),/随机写入/);
+ assert.ok(html.includes('常规区'));
+});
+
+test('completed GC fades once then restores metrics; failures remain visible',()=>{
+ const vm=require('node:vm'),elements=new Map(),timers=[];
+ const get=id=>{if(!elements.has(id))elements.set(id,{classList:{toggle(k,v){this[k]=v;}},removeAttribute(){}});return elements.get(id);};
+ const ctx={document:{getElementById:get},setTimeout(fn,ms){timers.push({fn,ms});return timers.length;}};
+ vm.createContext(ctx);vm.runInContext(js.slice(0,js.indexOf("$('disks').addEventListener"))+'\nthis.draw=renderGC;',ctx);
+ const task={id:'finished',scope:'zone',zone:5,state:'done',started_at:new Date().toISOString(),rounds:1};
+ ctx.draw({gc_job:task});ctx.draw({gc_job:task});
+ assert.equal(timers.length,1);assert.equal(timers[0].ms,2000);assert.equal(get('metrics').hidden,true);
+ timers.shift().fn();ctx.draw({gc_job:task});assert.equal(get('gcProgressBox').classList['gc-fading'],true);
+ assert.equal(timers[0].ms,300);timers.shift().fn();ctx.draw({gc_job:task});
+ assert.equal(get('gcProgressBox').hidden,true);assert.equal(get('metrics').hidden,false);assert.equal(timers.length,0);
+ ctx.draw({gc_job:{...task,id:'failed',state:'error'}});assert.equal(get('gcProgressBox').hidden,false);assert.equal(timers.length,0);
+ ctx.draw({gc_job:null});assert.equal(get('metrics').hidden,false);
+});
+
+test('region filter persists per disk and selected zones meet eligibility',()=>{
+ const vm=require('node:vm'),storage=new Map(),filter={value:'invalid'};
+ const ctx={document:{getElementById:()=>filter},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}};
+ vm.createContext(ctx);vm.runInContext(js.slice(0,js.indexOf("$('disks').addEventListener"))+"\nselected='disk1';this.helpers={saveRegionFilter,savedRegionFilter,eligibleZone};",ctx);
+ ctx.helpers.saveRegionFilter();assert.equal(ctx.helpers.savedRegionFilter(),'invalid');
+ vm.runInContext("selected='disk2'",ctx);assert.equal(ctx.helpers.savedRegionFilter(),'all');
+ vm.runInContext("selected='disk1'",ctx);assert.equal(ctx.helpers.savedRegionFilter(),'invalid');
+ assert.equal(ctx.helpers.eligibleZone({type:2,cond:14,state:'invalid',current:false}),true);
+ assert.equal(ctx.helpers.eligibleZone({type:2,cond:14,state:'invalid',current:true}),false);
+});
+
+test('disk names use natural numeric and Chinese pinyin ordering',()=>{
+ const vm=require('node:vm'),ctx={};vm.createContext(ctx);
+ vm.runInContext(js.slice(0,js.indexOf("$('disks').addEventListener"))+'\nthis.helpers={orderedDisks,mergeDiskOrder};',ctx);
+ const disks=[{id:'ten',label:'10-Ext'},{id:'two',label:'2-Ext'},{id:'one',label:'1-Ext'}];
+ assert.deepEqual(Array.from(ctx.helpers.orderedDisks(disks).map(d=>d.id)),['one','two','ten']);
+ assert.deepEqual(Array.from(ctx.helpers.orderedDisks([{id:'b',label:'波波'},{id:'z',label:'中文'},{id:'a',label:'阿童木'}]).map(d=>d.id)),['a','b','z']);
+ assert.deepEqual(Array.from(ctx.helpers.orderedDisks(disks,['two','offline','one']).map(d=>d.id)),['two','one','ten']);
+ assert.deepEqual(Array.from(ctx.helpers.mergeDiskOrder(['two','one'],['offline','one','two'])),['two','one','offline']);
+});
+test('drag order saves immediately and rolls back on persistence failure',async()=>{
+ const vm=require('node:vm'),ctx={document:{getElementById(){return {setAttribute(){},removeAttribute(){}};}}};vm.createContext(ctx);
+ vm.runInContext(js.slice(0,js.indexOf("$('disks').addEventListener"))+`\nrender=()=>{};toast=()=>{};data={disk_order:['one','two']};this.save=saveDiskOrder;this.snapshot=()=>data.disk_order;`,ctx);
+ let body;
+ ctx.persist=async(path,options)=>{body=JSON.parse(options.body);return {disk_order:body.disk_order};};
+ vm.runInContext('request=persist',ctx);
+ await ctx.save(['two','one']);
+ assert.deepEqual(body.disk_order,['two','one']);assert.deepEqual(Array.from(ctx.snapshot()),['two','one']);
+ vm.runInContext("request=async()=>{throw Error('disk full')}",ctx);
+ await ctx.save(['one','two']);assert.deepEqual(Array.from(ctx.snapshot()),['two','one']);
+});

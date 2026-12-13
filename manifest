@@ -1,0 +1,15 @@
+appname=hc620bind
+version=1.0.6
+display_name=HC620 Helper
+desc=外接硬盘改名与文件映射，HM-SMR 区域地图、整盘与批量整理、进度核验及记录日志。
+platform=x86
+source=thirdparty
+install_type=root
+maintainer=LitchiCherry
+distributor=LitchiCherry
+os_min_version=1.1.3100
+desktop_uidir=ui
+desktop_applaunchname=hc620bind.main
+ctl_stop=true
+checkport=false
+disable_authorization_path=true

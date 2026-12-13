@@ -1,0 +1,5 @@
+#!/bin/bash
+
+mkdir -p "$TRIM_PKGETC" "$TRIM_PKGVAR"
+
+exit 0

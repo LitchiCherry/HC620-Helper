@@ -1,0 +1,44 @@
+#!/bin/bash
+# Private HM-SMR worker. Shutdown waits for GC checkpoint/verification.
+set -u
+DISK_PID="${TRIM_PKGVAR}/disk-service.pid"
+DISK_LOG="${TRIM_PKGVAR}/disk-service.log"
+DISK_SOCKET="${TRIM_APPDEST}/disk.sock"
+DISK_ENTRY="${TRIM_APPDEST}/diskserver/server.py"
+read_disk_pid() { if [ -r "$DISK_PID" ]; then head -n 1 "$DISK_PID" | tr -cd '0-9'; fi; }
+disk_running() {
+ local pid
+ pid="$(read_disk_pid)"
+ [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && tr '\0' '\n' < "/proc/${pid}/cmdline" 2>/dev/null | grep -Fxq "$DISK_ENTRY"
+}
+disk_start() {
+ if disk_running; then return 0; fi
+ mkdir -p "$TRIM_PKGVAR/disk"
+ chmod 700 "$TRIM_PKGVAR/disk"
+ rm -f "$DISK_PID" "$DISK_SOCKET"
+ (umask 077; HM_INTEGRATED=1 HM_DISK_SOCKET="$DISK_SOCKET" HM_OPERATION_LOCK="${TRIM_PKGVAR}/disk-operation.lock" nohup python3 -B "$DISK_ENTRY" --data "$TRIM_PKGVAR/disk" >> "$DISK_LOG" 2>&1 & echo "$!" > "$DISK_PID")
+ local count=0
+ while [ "$count" -lt 100 ]; do
+  if ! disk_running; then return 1; fi
+  if [ -S "$DISK_SOCKET" ]; then return 0; fi
+  sleep 0.1
+  count=$((count+1))
+ done
+ disk_stop
+ return 1
+}
+disk_stop() {
+ local pid
+ pid="$(read_disk_pid)"
+ if disk_running; then
+  kill -TERM "$pid" 2>/dev/null || true
+  while disk_running; do sleep 0.2; done
+ fi
+ rm -f "$DISK_PID" "$DISK_SOCKET"
+}
+case "${1:-}" in
+ start) disk_start ;;
+ stop) disk_stop ;;
+ status) disk_running && [ -S "$DISK_SOCKET" ] ;;
+ *) exit 1 ;;
+esac

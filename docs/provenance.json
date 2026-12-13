@@ -1,0 +1,31 @@
+{
+  "review_date": "2026-12-13",
+  "mount_upstream": {
+    "repository": "https://github.com/ixuan789/fnos-automount",
+    "reviewed_main_go_blob": "cb93788a738f894646c78526888cfdc9e1ba297b",
+    "reviewed_license_blob": "e25701bd4621c938a472aaede4d8dc4f0d3dceb3",
+    "original_import_commit": null,
+    "license": "MIT",
+    "copyright": "Copyright (c) 2026 Moeta Chen"
+  },
+  "disk_module": {
+    "origin": "HM-SMR 助手 1.1.7, same development workspace",
+    "external_repository": null,
+    "source_sha256": {
+      "model.py": "274ae4b5a05d60539dcc7d3538e8c234b23c8296a8567ca40e488909bd561b18",
+      "gc_engine.py": "2e42671a03a2ad97cdb2199edfd34f09eeb9962f4687266e6561b4cdefb5c77c",
+      "kernel_safety.py": "da3520c507f0e521d5b1e99fd4eda403d814d41b293c13deb63d11abbd5b8643",
+      "verified-kernels.json": "9493f83770ac698f7847d616ecdf277167234c6eca511e673ba0f63ae828ab85",
+      "server.py": "f3b1eb4760ab679ffc5dbbb2dc6e46da3af3d431af2ff26f67d0be9b98a51077",
+      "preview.py": "e4cad3791f3ce04ceefe5eed8bb1156c4f1f46465be8b3108c55d508a04f9e70"
+    },
+    "integrated_sha256": {
+      "model.py": "274ae4b5a05d60539dcc7d3538e8c234b23c8296a8567ca40e488909bd561b18",
+      "gc_engine.py": "526da35420f9047bc35ab9fc792f851061a60f85b1badf7bc43f40f5a25099d5",
+      "kernel_safety.py": "da3520c507f0e521d5b1e99fd4eda403d814d41b293c13deb63d11abbd5b8643",
+      "verified-kernels.json": "9493f83770ac698f7847d616ecdf277167234c6eca511e673ba0f63ae828ab85",
+      "server.py": "20b6198f8af230d5d906c6b2f4c6d1b4db3a2bf35ff4c05682950a523615135a",
+      "preview.py": "e4cad3791f3ce04ceefe5eed8bb1156c4f1f46465be8b3108c55d508a04f9e70"
+    }
+  }
+}

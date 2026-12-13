@@ -1,0 +1,155 @@
+#!/bin/bash
+
+BIN_FILE="${TRIM_APPDEST}/server/bin/automount-server"
+PID_FILE="${TRIM_PKGVAR}/hc620bind.pid"
+SOCKET_FILE="${TRIM_APPDEST}/app.sock"
+LOG_FILE="${TRIM_PKGVAR}/hc620bind-service.log"
+
+write_error() {
+    local message="$1"
+    if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "$message" > "$TRIM_TEMP_LOGFILE"
+    fi
+    printf '%s\n' "$message" >> "$LOG_FILE"
+}
+
+read_pid() {
+    if [ -r "$PID_FILE" ]; then
+        head -n 1 "$PID_FILE" | tr -cd '0-9'
+    fi
+}
+
+is_running() {
+    local pid
+    pid="$(read_pid)"
+    if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
+        return 1
+    fi
+
+    local process_exe
+    process_exe="$(readlink -f "/proc/${pid}/exe" 2>/dev/null || true)"
+    [ "$process_exe" = "$(readlink -f "$BIN_FILE" 2>/dev/null)" ]
+}
+
+check_requirements() {
+    if [ "$(id -u)" != "0" ]; then
+        write_error "HC620 Helper服务需要 root 权限。"
+        return 1
+    fi
+    if [ ! -x "$BIN_FILE" ]; then
+        write_error "应用服务文件不存在或不可执行。"
+        return 1
+    fi
+    local command_name
+    for command_name in lsblk findmnt mount umount; do
+        if ! command -v "$command_name" >/dev/null 2>&1; then
+            write_error "系统缺少必要命令：${command_name}"
+            return 1
+        fi
+    done
+}
+
+# Wait for fnOS to finish mounting external disks under /vol00 before the app
+# returns to the framework. The Go service is already running during this wait
+# and its background loop will self-heal regardless, so a timeout here must not
+# fail the start — it only makes the first reconciliation round more likely to
+# see the disks already in place after a reboot.
+wait_for_external_mounts() {
+    local wait_count=0
+    while [ "$wait_count" -lt 20 ]; do
+        if findmnt -rno TARGET 2>/dev/null | grep -q '^/vol00/'; then
+            printf '%s - 外接盘已就绪\n' "$(date '+%Y-%m-%d %H:%M:%S')" >> "$LOG_FILE"
+            return 0
+        fi
+        sleep 3
+        wait_count=$((wait_count + 1))
+    done
+    printf '%s - 等待外接盘超时（应用将持续扫描自动恢复）\n' "$(date '+%Y-%m-%d %H:%M:%S')" >> "$LOG_FILE"
+    return 0
+}
+
+start_app() {
+    if is_running; then
+        "$(dirname "$0")/disk-service" start
+        return $?
+    fi
+    check_requirements || return 1
+    if ! python3 -c 'import sys,fcntl,sqlite3,ctypes; assert sys.version_info >= (3,8)'; then
+        write_error "需要 Python 3.8+ 及 fcntl、sqlite3、ctypes 标准库"
+        return 1
+    fi
+    if ! "$(dirname "$0")/disk-service" start; then
+        write_error "磁盘整理服务启动失败，请查看 disk-service.log"
+        return 1
+    fi
+
+    mkdir -p "$TRIM_PKGETC" "$TRIM_PKGVAR"
+    rm -f "$PID_FILE" "$SOCKET_FILE"
+    printf '%s - Starting HC620 Helper %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$TRIM_APPVER" >> "$LOG_FILE"
+
+    AUTOMOUNT_SOCKET="$SOCKET_FILE" nohup "$BIN_FILE" >> "$LOG_FILE" 2>&1 &
+    local pid="$!"
+    printf '%s' "$pid" > "$PID_FILE"
+
+    local count=0
+    while [ "$count" -lt 50 ]; do
+        if ! kill -0 "$pid" 2>/dev/null; then
+            rm -f "$PID_FILE" "$SOCKET_FILE"
+            write_error "HC620 Helper服务启动失败，请查看应用日志。"
+            return 1
+        fi
+        if [ -S "$SOCKET_FILE" ]; then
+            return 0
+        fi
+        sleep 0.1
+        count=$((count + 1))
+    done
+
+    kill -TERM "$pid" 2>/dev/null || true
+    rm -f "$PID_FILE" "$SOCKET_FILE"
+    write_error "HC620 Helper服务启动超时。"
+    return 1
+}
+
+stop_app() {
+    local pid
+    pid="$(read_pid)"
+    if ! is_running; then
+        rm -f "$PID_FILE" "$SOCKET_FILE"
+        return 0
+    fi
+
+    kill -TERM "$pid" 2>/dev/null || true
+    local count=0
+    while kill -0 "$pid" 2>/dev/null && [ "$count" -lt 50 ]; do
+        sleep 0.1
+        count=$((count + 1))
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+        kill -KILL "$pid" 2>/dev/null || true
+    fi
+    rm -f "$PID_FILE" "$SOCKET_FILE"
+}
+
+case "${1:-}" in
+start)
+    start_app
+    result=$?
+    if [ "$result" -ne 0 ]; then "$(dirname "$0")/disk-service" stop; fi
+    exit "$result"
+    ;;
+stop)
+    "$(dirname "$0")/disk-service" stop
+    stop_app
+    ;;
+status)
+    if is_running && [ -S "$SOCKET_FILE" ] && "$(dirname "$0")/disk-service" status; then
+        exit 0
+    fi
+    exit 3
+    ;;
+*)
+    write_error "不支持的应用控制命令。"
+    exit 1
+    ;;
+esac

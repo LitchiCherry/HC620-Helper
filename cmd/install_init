@@ -1,0 +1,16 @@
+#!/bin/bash
+
+### Validate the Debian tools used by the application before installation.
+
+for command_name in lsblk findmnt mount umount; do
+    if ! command -v "$command_name" >/dev/null 2>&1; then
+        printf '系统缺少必要命令：%s\n' "$command_name" > "$TRIM_TEMP_LOGFILE"
+        exit 1
+    fi
+done
+
+if ! python3 -c 'import sys,fcntl,sqlite3,ctypes; assert sys.version_info >= (3,8)' >/dev/null 2>&1; then
+    printf '%s\n' '需要 Python 3.8+ 及标准库 fcntl、sqlite3、ctypes' > "$TRIM_TEMP_LOGFILE"
+    exit 1
+fi
+exit 0

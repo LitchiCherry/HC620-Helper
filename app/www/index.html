@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HC620 Helper</title>
+  <link rel="icon" href="/app/hc620bind/icon.png?v=1.0.1">
+  <link rel="stylesheet" href="/app/hc620bind/styles.css">
+</head>
+<body>
+  <script>
+    (function () {
+      var mode = 30;
+      try {
+        var stored = window.localStorage.getItem("os-theme-mode") || window.localStorage.getItem("fnos-theme-mode");
+        if ([10, 20, 30].indexOf(Number(stored)) !== -1) mode = Number(stored);
+      } catch (error) {}
+      var systemDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      document.body.setAttribute("theme-mode", mode === 20 || (mode === 30 && systemDark) ? "dark" : "light");
+    })();
+  </script>
+
+  <div class="app-layout">
+    <aside class="sidebar">
+      <nav class="side-nav" aria-label="应用视图">
+        <button class="module-tab active" type="button" data-module="mount" aria-selected="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M7.24 3h9.52a3 3 0 0 1 2.685 1.665l3.45 6.887A1 1 0 0 1 23 12v6a3 3 0 0 1-3 3H4a3 3 0 0 1-3-3v-6a1 1 0 0 1 .106-.448l3.448-6.887A3 3 0 0 1 7.24 3Zm0 2a1 1 0 0 0-.894.555L3.62 11h16.762l-2.725-5.442A1 1 0 0 0 16.76 5H7.24ZM21 13H3v5a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-5ZM5 16a1 1 0 0 1 1-1h.01a1 1 0 1 1 0 2H6a1 1 0 0 1-1-1Zm4 0a1 1 0 0 1 1-1h.01a1 1 0 1 1 0 2H10a1 1 0 0 1-1-1Z"/></svg>
+          <span>硬盘挂载</span>
+        </button>
+        <button class="module-tab" type="button" data-module="disk" aria-selected="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg><span>磁盘整理</span>
+        </button>
+      </nav>
+      <button class="module-tab about-button" type="button" data-module="about" aria-selected="false" title="关于">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 10v7M12 6.5v.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>关于</span>
+      </button>
+    </aside>
+
+    <main class="workspace">
+      <header class="content-header">
+        <nav id="mountTabs" class="header-tabs" aria-label="挂载功能切换">
+          <button class="tab content-tab active" type="button" data-view="devices" aria-selected="true">硬盘挂载</button>
+          <button class="tab content-tab" type="button" data-view="activity" aria-selected="false">活动记录</button>
+          <button class="tab content-tab" type="button" data-view="logs" aria-selected="false">服务日志</button>
+        </nav>
+        <nav id="diskTabs" class="header-tabs" aria-label="磁盘整理切换" hidden>
+          <button class="disk-tab active" type="button" data-page="overview" aria-selected="true">磁盘整理</button>
+          <button class="disk-tab" type="button" data-page="history" aria-selected="false">整理记录</button>
+          <button class="disk-tab" type="button" data-page="logs" aria-selected="false">日志</button>
+        </nav>
+        <div id="aboutHeading" class="content-tab" hidden>关于</div>
+        <div class="header-actions">
+          <button id="exportLogsBtn" class="secondary" type="button" hidden>导出日志</button>
+          <span id="lastRefresh" class="meta"></span>
+          <button id="refreshButton" class="primary" type="button">刷新</button>
+        </div>
+      </header>
+      <section id="devicesView" class="view active">
+        <div class="view-scroll">
+          <div id="deviceCards" class="card-list"></div>
+          <div id="deviceEmpty" class="empty-state" hidden>
+            <span class="empty-disk" aria-hidden="true"></span>
+            <strong>未发现可识别的外置硬盘分区</strong>
+            <span>请确认 HC620 已接入且已挂载为外接存储</span>
+          </div>
+        </div>
+      </section>
+
+      <section id="activityView" class="view">
+        <div class="view-scroll">
+          <ol id="eventList" class="event-list"></ol>
+          <div id="eventsEmpty" class="empty-state" hidden><strong>暂无活动记录</strong></div>
+        </div>
+      </section>
+
+      <section id="logsView" class="view">
+        <div class="view-scroll">
+          <div class="view-toolbar">
+            <span id="logSizeInfo" class="meta"></span>
+            <label class="fn-checkbox log-filter-toggle"><input id="logFilterError" type="checkbox"><span class="checkbox-box" aria-hidden="true"></span><span>只看报错</span></label>
+          </div>
+          <pre id="logContent" class="log-pre">加载中...</pre>
+        </div>
+      </section>
+      <section id="diskView" class="disk-module" hidden>
+        <iframe id="diskFrame" title="磁盘整理" data-src="/app/hc620bind/disk/" referrerpolicy="same-origin"></iframe>
+      </section>
+      <section id="aboutView" class="about-module" hidden>
+        <div class="view-scroll">
+          <section class="about-card">
+            <h2>MIT 开源许可</h2>
+            <p>允许使用、复制、修改和分发，也允许商业使用；分发时须保留版权声明及许可文本。软件按原样提供，不作担保。</p>
+            <p>本项目沿用并保留原挂载代码作者 Moeta Chen 的版权与 MIT 声明。</p>
+            <details><summary>查看完整 MIT 许可</summary><pre class="license-text">MIT License
+
+Copyright (c) 2026 Moeta Chen
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the &quot;Software&quot;), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+</pre></details>
+            <div class="about-links"><a href="/app/hc620bind/licenses/MIT.txt" download="HC620-Helper-LICENSE.txt">下载许可文本</a><a href="/app/hc620bind/licenses/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">代码来源与第三方声明</a></div>
+          </section>
+          <section class="about-card">
+            <h2>GitHub 项目</h2>
+            <a class="project-link" href="https://github.com/LitchiCherry/HC620-Helper" target="_blank" rel="noopener noreferrer">github.com/LitchiCherry/HC620-Helper <span aria-hidden="true">↗</span></a>
+          </section>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="directoryDialog" class="dialog directory-dialog">
+    <div class="dialog-header">
+      <h2>选择映射文件夹</h2>
+      <button class="icon-button modal-close directory-close" type="button" title="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.66 19.78a1.5 1.5 0 0 0 2.12-2.12L14.12 12l5.66-5.66a1.5 1.5 0 0 0-2.12-2.12L12 9.88 6.34 4.22a1.5 1.5 0 1 0-2.12 2.12L9.88 12l-5.66 5.66a1.5 1.5 0 0 0 2.12 2.12L12 14.12l5.66 5.66Z"/></svg></button>
+    </div>
+    <div class="dialog-body directory-body">
+      <div class="directory-frame">
+        <div class="directory-pathbar">
+          <button id="directoryUp" class="icon-button" type="button" title="上一级" aria-label="上一级"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M14.707 5.293a1 1 0 0 1 0 1.414L9.414 12l5.293 5.293a1 1 0 0 1-1.414 1.414l-6-6a1 1 0 0 1 0-1.414l6-6a1 1 0 0 1 1.414 0Z"/></svg></button>
+          <span id="directoryPath" class="directory-current-path" title=""></span>
+        </div>
+        <div class="directory-browser">
+          <nav id="directoryRoots" class="directory-roots" aria-label="存储空间"></nav>
+          <div class="directory-content">
+            <div id="directoryList" class="directory-list"></div>
+            <div id="directoryEmpty" class="directory-empty" hidden>此目录中没有文件夹，请先在「我的文件」中创建</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="dialog-actions"><button class="secondary directory-close" type="button">取消</button><button id="chooseDirectory" class="primary" type="button">选择此文件夹</button></div>
+  </dialog>
+
+  <div id="toastRegion" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+  <script src="/app/hc620bind/app.js" defer></script>
+</body>
+</html>

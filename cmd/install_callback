@@ -1,0 +1,6 @@
+#!/bin/bash
+
+mkdir -p "$TRIM_PKGETC" "$TRIM_PKGVAR"
+chmod 750 "$TRIM_PKGETC" "$TRIM_PKGVAR"
+
+exit 0

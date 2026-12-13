@@ -1,0 +1,17 @@
+{
+  ".url": {
+    "hc620bind.main": {
+      "title": "HC620 Helper",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/hc620bind",
+      "gatewaySocket": "app.sock",
+      "url": "/app/hc620bind",
+      "allUsers": false,
+      "control": {
+        "accessPerm": "readonly"
+      }
+    }
+  }
+}
