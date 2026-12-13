@@ -82,3 +82,31 @@ test('drag order saves immediately and rolls back on persistence failure',async(
  vm.runInContext("request=async()=>{throw Error('disk full')}",ctx);
  await ctx.save(['one','two']);assert.deepEqual(Array.from(ctx.snapshot()),['two','one']);
 });
+
+test('disk drag preview follows the grab offset and is removed on drop or cancellation',()=>{
+ const vm=require('node:vm');
+ const handlers={},windowHandlers={};let preview=null,saved=null,renders=0,captured=false;
+ const classes=()=>({items:new Set(),add(x){this.items.add(x)},remove(x){this.items.delete(x)}});
+ const card={dataset:{disk:'one'},classList:classes(),getBoundingClientRect(){return {left:10,top:20,width:220,height:52}},cloneNode(){return {style:{},classList:classes(),removeAttribute(){},setAttribute(){},remove(){preview=null}}}};
+ const second={dataset:{disk:'two'},getBoundingClientRect(){return {left:240,top:20,width:220,height:52}}};
+ let cards=[card,second];
+ const list={addEventListener(name,fn){handlers[name]=fn},querySelectorAll(){return cards},setPointerCapture(){captured=true},hasPointerCapture(){return captured},releasePointerCapture(){captured=false},getBoundingClientRect(){return {left:0,right:600}},contains(x){return cards.includes(x)},insertBefore(node,target){cards=cards.filter(x=>x!==node);const i=cards.indexOf(target);cards.splice(i<0?cards.length:i,0,node)}};
+ const body={classList:classes(),append(node){preview=node}};
+ const ctx=vm.createContext({$:()=>list,document:{body,elementFromPoint(){return {closest:()=>second}}},window:{addEventListener(name,fn){windowHandlers[name]=fn}},diskOrderSaving:false,diskDragging:false,draggedDisk:'',orderSnapshot:[],suppressDiskClickUntil:0,saveDiskOrder(order){saved=order},render(){renders++},Date,Math});
+ vm.runInContext(js.slice(js.indexOf('let diskPointer = null;')),ctx);
+ const down={target:{closest:()=>card},pointerId:1,button:0,clientX:30,clientY:35};
+ handlers.pointerdown(down);
+ handlers.pointermove({...down,clientX:32,clientY:36,preventDefault(){}});
+ assert.equal(preview,null,'a click must not create a preview');
+ handlers.pointermove({...down,clientX:400,clientY:65,preventDefault(){}});
+ assert.equal(preview.style.transform,'translate3d(380px,50px,0)');
+ assert.equal(preview.style.width,'220px');assert.equal(preview.inert,true);
+ assert.ok(preview.classList.items.has('disk-drag-preview'));
+ handlers.pointerup({pointerId:1});
+ assert.equal(preview,null);assert.equal(captured,false);assert.deepEqual(Array.from(saved),['two','one']);
+ assert.equal(body.classList.items.has('disk-drag-active'),false);
+ saved=null;cards=[card,second];handlers.pointerdown(down);
+ handlers.pointermove({...down,clientX:400,clientY:65,preventDefault(){}});
+ windowHandlers.keydown({key:'Escape'});
+ assert.equal(preview,null);assert.equal(saved,null);assert.equal(renders,1);
+});

@@ -1,5 +1,5 @@
 appname=hc620bind
-version=1.0.7
+version=1.0.8
 display_name=HC620 Helper
 desc=外接硬盘改名与文件映射，HM-SMR 区域地图、整盘与批量整理、进度核验及记录日志。
 platform=x86

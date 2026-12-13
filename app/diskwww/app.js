@@ -259,10 +259,17 @@ window.addEventListener('message', event => {
 window.parent.postMessage({type:'hm-disk-ready'},location.origin);
 
 let diskPointer = null;
+let diskDragPreview = null;
+function moveDiskPreview(event) {
+  if(diskDragPreview && diskPointer) {
+    diskDragPreview.style.transform=`translate3d(${event.clientX-diskPointer.offsetX}px,${event.clientY-diskPointer.offsetY}px,0)`;
+  }
+}
 $('disks').addEventListener('pointerdown', event => {
   const card=event.target.closest('[data-disk]');
-  if(!card || diskOrderSaving || event.button!==0 || event.isPrimary===false)return;
-  diskPointer={id:event.pointerId,x:event.clientX,y:event.clientY,moved:false};
+  if(!card || diskPointer || diskOrderSaving || event.button!==0 || event.isPrimary===false)return;
+  const bounds=card.getBoundingClientRect();
+  diskPointer={id:event.pointerId,x:event.clientX,y:event.clientY,offsetX:event.clientX-bounds.left,offsetY:event.clientY-bounds.top,moved:false,card};
   diskDragging=true;draggedDisk=card.dataset.disk;
   orderSnapshot=[...$('disks').querySelectorAll('[data-disk]')].map(item=>item.dataset.disk);
 });
@@ -270,7 +277,20 @@ $('disks').addEventListener('pointermove', event => {
   if(!diskPointer || event.pointerId!==diskPointer.id)return;
   if(!diskPointer.moved && Math.hypot(event.clientX-diskPointer.x,event.clientY-diskPointer.y)<6)return;
   const list=$('disks');
-  if(!diskPointer.moved){diskPointer.moved=true;list.setPointerCapture(event.pointerId);}
+  if(!diskPointer.moved){
+    diskPointer.moved=true;list.setPointerCapture(event.pointerId);
+    const bounds=diskPointer.card.getBoundingClientRect();
+    diskDragPreview=diskPointer.card.cloneNode(true);
+    diskDragPreview.removeAttribute('data-disk');
+    diskDragPreview.removeAttribute('title');
+    diskDragPreview.setAttribute('aria-hidden','true');
+    diskDragPreview.inert=true;
+    diskDragPreview.classList.add('disk-drag-preview');
+    Object.assign(diskDragPreview.style,{width:`${bounds.width}px`,minWidth:`${bounds.width}px`,maxWidth:`${bounds.width}px`,height:`${bounds.height}px`});
+    document.body.append(diskDragPreview);
+    document.body.classList.add('disk-drag-active');
+  }
+  moveDiskPreview(event);
   event.preventDefault();
   const target=document.elementFromPoint(event.clientX,event.clientY)?.closest('[data-disk]');
   const moving=[...list.querySelectorAll('[data-disk]')].find(item=>item.dataset.disk===draggedDisk);
@@ -286,6 +306,9 @@ $('disks').addEventListener('pointermove', event => {
 function finishDiskPointer(event,cancelled=false) {
   if(!diskPointer || event.pointerId!==diskPointer.id)return;
   const moved=diskPointer.moved,list=$('disks');
+  diskDragPreview?.remove();diskDragPreview=null;
+  diskPointer.card.classList.remove('dragging');
+  document.body.classList.remove('disk-drag-active');
   diskPointer=null;diskDragging=false;draggedDisk='';
   if(list.hasPointerCapture(event.pointerId))list.releasePointerCapture(event.pointerId);
   if(!moved)return;
@@ -297,3 +320,5 @@ $('disks').addEventListener('pointerup',event=>finishDiskPointer(event));
 $('disks').addEventListener('pointercancel',event=>finishDiskPointer(event,true));
 $('disks').addEventListener('lostpointercapture',event=>finishDiskPointer(event,true));
 window.addEventListener('pointerup',event=>finishDiskPointer(event));
+window.addEventListener('blur',()=>{if(diskPointer)finishDiskPointer({pointerId:diskPointer.id},true);});
+window.addEventListener('keydown',event=>{if(event.key==='Escape' && diskPointer)finishDiskPointer({pointerId:diskPointer.id},true);});

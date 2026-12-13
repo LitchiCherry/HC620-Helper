@@ -60,7 +60,9 @@ input,textarea { user-select:text;-webkit-user-select:text; }
 .map-actions { flex:0 0 auto;flex-wrap:nowrap;margin-left:auto;gap:7px; }
 .map-actions button { white-space:nowrap; }
 .disk { cursor:grab;touch-action:pan-y; }
-.disk.dragging { opacity:.45;cursor:grabbing; }
+.disk.dragging { opacity:.22;cursor:grabbing;border-style:dashed; }
+.disk-drag-preview { position:fixed;left:0;top:0;z-index:1000;pointer-events:none;opacity:1;padding:7px 9px;gap:8px;border-radius:10px;box-shadow:0 12px 30px #0003,0 2px 8px #0002;will-change:transform;transition:none; }
+.disk-drag-active,.disk-drag-active * { cursor:grabbing!important; }
 .disk-list[aria-busy=true] .disk { cursor:progress; }
 @media(max-width:550px) {
  .map-toolbar { overflow-x:auto;scrollbar-width:none; }
