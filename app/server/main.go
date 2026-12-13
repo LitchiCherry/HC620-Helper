@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	appVersion    = "1.0.6"
+	appVersion    = "1.0.7"
 	gatewayPrefix = "/app/hc620bind"
 	configVersion = 3
 )
@@ -126,12 +126,15 @@ type deleteRuleRequest struct {
 }
 
 type app struct {
-	configPath    string
-	varDir        string
-	configDir     string
-	wwwDir        string
-	diskTransport http.RoundTripper
-	logger        *log.Logger
+	configPath      string
+	varDir          string
+	configDir       string
+	wwwDir          string
+	diskTransport   http.RoundTripper
+	updateTransport http.RoundTripper
+	updateMu        sync.Mutex
+	updateCache     *updateInfo
+	logger          *log.Logger
 
 	configMu         sync.RWMutex
 	config           Config
@@ -207,6 +210,8 @@ func main() {
 func (a *app) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/status", a.handleStatus)
+	mux.HandleFunc("GET /api/version", a.handleVersion)
+	mux.HandleFunc("GET /api/update", a.handleUpdate)
 	mux.HandleFunc("GET /api/devices", a.handleDevices)
 	mux.HandleFunc("GET /api/events", a.handleEvents)
 	mux.HandleFunc("GET /api/logs", a.handleLogs)

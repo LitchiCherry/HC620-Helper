@@ -5,6 +5,7 @@ const { test } = require('node:test');
 function context(cards = []) {
   const ctx = vm.createContext({document: {addEventListener(){},querySelectorAll(){return cards;}},window:{},console,URL,AbortController,setTimeout});
   vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../app/www/app.js'),'utf8'),ctx);
+  vm.runInContext('originalLoadAbout=loadAbout; loadAbout=async()=>{}',ctx);
   return ctx;
 }
 test('refresh preserves a dirty draft without reviving cleared saved/reset drafts', () => {
@@ -110,4 +111,18 @@ test('about is an explicit view and returning preserves the prior module page',(
  vm.runInContext("switchModule('mount')",ctx);
  assert.equal(nodes['#aboutView'].hidden,true);assert.equal(nodes['#refreshButton'].hidden,false);
  assert.equal(vm.runInContext('mountPage',ctx),'activity');
+});
+
+
+test('about shows independent local and GitHub versions without comparing them',async()=>{
+ const ctx=context();const nodes={'#currentVersion':{},'#latestVersion':{}};
+ ctx.document.querySelector=s=>nodes[s];
+ vm.runInContext(`request=async path=>path==='/version'?{version:'1.0.7'}:{latestVersion:'1.0.10'}`,ctx);
+ await vm.runInContext('originalLoadAbout()',ctx);
+ assert.equal(nodes['#currentVersion'].textContent,'1.0.7');
+ assert.equal(nodes['#latestVersion'].textContent,'1.0.10');
+ vm.runInContext(`request=async path=>{if(path==='/version')return {version:'1.0.7'};throw new Error('GitHub unavailable')}`,ctx);
+ await vm.runInContext('originalLoadAbout()',ctx);
+ assert.equal(nodes['#currentVersion'].textContent,'1.0.7');
+ assert.equal(nodes['#latestVersion'].textContent,'GitHub unavailable');
 });

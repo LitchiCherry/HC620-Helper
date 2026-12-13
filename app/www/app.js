@@ -519,6 +519,19 @@ function directoryUp() {
   loadDirectory(directoryState.path.slice(0, directoryState.path.lastIndexOf("/")));
 }
 
+let aboutLoading = false;
+async function loadAbout() {
+  if (aboutLoading) return;
+  aboutLoading = true;
+  $("#latestVersion").textContent = "加载中…";
+  try {
+    await Promise.all([
+      request("/version").then(data => { $("#currentVersion").textContent = data.version; }).catch(() => { $("#currentVersion").textContent = "获取失败"; }),
+      request("/update").then(data => { $("#latestVersion").textContent = data.latestVersion; }).catch(error => { $("#latestVersion").textContent = error.message; }),
+    ]);
+  } finally { aboutLoading = false; }
+}
+
 let currentModule = "mount";
 let diskPage = "overview";
 let mountPage = "devices";
@@ -533,6 +546,7 @@ function selectDiskTab(page) {
 }
 function switchModule(module) {
   currentModule = module;
+  if (module === "about") loadAbout();
   $$(".module-tab").forEach(item => {
     item.classList.toggle("active",item.dataset.module===module);
     item.setAttribute("aria-selected",String(item.dataset.module===module));
