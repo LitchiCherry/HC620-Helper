@@ -110,3 +110,11 @@ test('disk drag preview follows the grab offset and is removed on drop or cancel
  windowHandlers.keydown({key:'Escape'});
  assert.equal(preview,null);assert.equal(saved,null);assert.equal(renders,1);
 });
+
+test('log details explain result and duration without claiming reclaimed bytes',()=>{
+ const vm=require('node:vm'),ctx=vm.createContext({fmt:n=>String(n)});
+ vm.runInContext(js.slice(js.indexOf('function logSummary('),js.indexOf('async function loadLogs()'))+'this.summary=logSummary;',ctx);
+ const value=ctx.summary({title:'手动整理结束',detail:{label:'1-Ext',device:'/dev/sdb',started_at:'2026-12-13T10:00:00Z',finished_at:'2026-12-13T10:01:00Z',result:{label:'未观测到 Zone 重置'},counter_delta:{gc_calls:2,reclaimed_segments:128}}});
+ assert.match(value,/1-Ext · \/dev\/sdb/);assert.match(value,/耗时：60.0 秒/);
+ assert.match(value,/未观测到 Zone 重置/);assert.match(value,/不等于释放空间/);
+});

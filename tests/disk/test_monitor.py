@@ -175,6 +175,76 @@ class MonitorTests(unittest.TestCase):
         self.m.logs.close()
         self.temp.cleanup()
 
+    def sample(self, disks=None, status=STATUS):
+        with patch('server.discover',return_value=[self.disk.copy()] if disks is None else disks), patch('server.Path.read_text',return_value=status):
+            self.m.poll()
+
+    def test_unchanged_samples_do_not_fill_log(self):
+        self.sample()
+        count=self.m.logs.list('stats')['total']
+        for _ in range(5):self.sample()
+        self.assertEqual(self.m.logs.list('stats')['total'],count)
+        self.assertEqual(count,1)
+        self.assertIn('服务启动检测',self.m.logs.list('stats')['rows'][0]['title'])
+
+    def test_device_state_and_disconnect_logs_identify_disk(self):
+        self.sample()
+        changed=dict(self.disk,label='Media',session_inode=2)
+        self.sample([changed])
+        self.assertIn('Media（/dev/sdb）',self.m.logs.list('stats')['rows'][0]['title'])
+        self.sample([])
+        self.assertIn('硬盘已离线',self.m.logs.list('stats')['rows'][0]['title'])
+        count=self.m.logs.list('stats')['total']
+        self.sample([])
+        self.assertEqual(self.m.logs.list('stats')['total'],count)
+        self.sample()
+        self.assertIn('硬盘已接入',self.m.logs.list('stats')['rows'][0]['title'])
+
+    def test_sampling_error_and_recovery_are_logged_once(self):
+        self.sample()
+        self.sample(status='unrecognized')
+        count=self.m.logs.list('stats')['total']
+        self.sample(status='unrecognized')
+        self.assertEqual(self.m.logs.list('stats')['total'],count)
+        self.assertIn('回收统计读取失败',self.m.logs.list('stats')['rows'][0]['title'])
+        self.sample()
+        self.assertIn('读取已恢复',self.m.logs.list('stats')['rows'][0]['title'])
+        count=self.m.logs.list('stats')['total']
+        self.sample()
+        self.assertEqual(self.m.logs.list('stats')['total'],count)
+        self.m.log_poll_failure(ValueError('discover failed'))
+        count=self.m.logs.list('stats')['total']
+        self.m.log_poll_failure(ValueError('discover failed'))
+        self.assertEqual(self.m.logs.list('stats')['total'],count)
+        self.sample()
+        self.assertIn('采样已恢复',self.m.logs.list('stats')['rows'][0]['title'])
+
+    def test_gc_counters_and_checkpoint_errors_are_events(self):
+        self.sample()
+        changed=STATUS.replace('GC calls: 0 (gc_thread: 0)','GC calls: 1 (gc_thread: 1)')
+        self.sample(status=changed)
+        row=self.m.logs.list('stats')['rows'][0]
+        self.assertIn('1-Ext（/dev/sdb）',row['title'])
+        self.assertIn('GC 1 次',row['title'])
+        self.assertIn('不等于释放空间',row['title'])
+        bad=changed.replace('CP: Good','CP: Error')
+        self.sample(status=bad)
+        self.assertIn('文件系统状态异常',self.m.logs.list('stats')['rows'][0]['title'])
+        count=self.m.logs.list('stats')['total']
+        self.sample(status=bad)
+        self.assertEqual(self.m.logs.list('stats')['total'],count)
+        self.sample(status=changed)
+        self.assertIn('检查点状态已恢复正常',self.m.logs.list('stats')['rows'][0]['title'])
+
+    def test_legacy_count_samples_are_hidden_but_not_deleted(self):
+        self.m.logs.add('stats','success','','回收统计查询：2 块 HM-SMR 硬盘',{'raw_statistics':'old'})
+        with self.m.logs.lock:
+            ident=self.m.logs.db.execute('SELECT MAX(id) FROM logs').fetchone()[0]
+        self.assertEqual(self.m.logs.list('stats')['total'],0)
+        self.assertEqual(self.m.logs.detail(ident)['detail']['raw_statistics'],'old')
+        self.m.logs.add('stats','warning','','回收统计查询：2 块 HM-SMR 硬盘',{'error':'old error'})
+        self.assertEqual(self.m.logs.list('stats')['total'],1)
+
     def test_settings_and_history_persist(self):
         self.m.set_interval(600)
         self.m.event(self.disk,'gc_attempt',delta={'gc_calls':1})

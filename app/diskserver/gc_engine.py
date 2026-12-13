@@ -231,7 +231,7 @@ class GCEngine:
             self.atomic(self.path,task)
             self.tasks[key]=task
             self.queue.put((task,dict(d)))
-            self.m.logs.add('gc','success',key,'手动整理任务已排队',dict(task))
+            self.m.logs.add('gc','info',key,'手动整理任务已排队',dict(task))
             return dict(task)
 
     def cancel(self, key, task_id):
@@ -318,7 +318,7 @@ class GCEngine:
                         task['batch_results'].append(dict(zone=number,code='skipped',label='已跳过：'+str(e)))
                         batch_index+=1
                         self.update(task,persist=True,batch_done=batch_index)
-                        self.m.logs.add('gc','warning',disk['id'],'批量整理跳过 Zone',task['batch_results'][-1])
+                        self.m.logs.add('gc','warning',disk['id'],'批量整理跳过 Zone %d：%s' % (number,str(e)),dict(task['batch_results'][-1],disk_label=disk['label'],device=disk['device']))
                         continue
                 elif target_range is not None:zone_range(row,geometry,fresh)
                 self.update(task,persist=True,state='collecting',stage=('F2FS 正在整理 Zone %d（%d/%d）'%(number,batch_index+1,len(task['zones'])) if batch else 'F2FS 正在整理'),progress=None,
@@ -337,7 +337,8 @@ class GCEngine:
                     batch_index+=1
                     self.update(task,batch_done=batch_index)
                 self.update(task,rounds=task['rounds']+1,last_request=outcome)
-                self.m.logs.add('gc','error' if hard_error else ('warning' if outcome.get('errno') else 'success'),disk['id'],'F2FS 整理请求返回',outcome)
+                if outcome.get('errno'):
+                    self.m.logs.add('gc','error' if hard_error else 'warning',disk['id'],'F2FS 整理请求异常：'+outcome.get('error','未知错误'),dict(outcome,disk_label=disk['label'],device=disk['device']))
                 if batch:
                     if hard_error:break
                     # Complete a checkpoint after each request before starting the next Zone.
@@ -401,7 +402,7 @@ class GCEngine:
                 self.error='整理结果保存失败，已禁止新任务：'+str(e)
             self.m.event(disk,'manual_gc',task=dict(task),from_at=task['started_at'],to_at=task['finished_at'])
         self.m.save_history()
-        self.m.logs.add('gc','error' if state=='error' else 'success',disk['id'],'手动整理任务结束',dict(task))
+        self.m.logs.add('gc','error' if state=='error' else 'success',disk['id'],'手动整理结束：'+label,dict(task))
 
     def run(self):
         while not self.m.stop.is_set():

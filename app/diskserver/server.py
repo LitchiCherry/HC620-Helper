@@ -255,6 +255,8 @@ class Monitor:
         self.disk_order = []
         self.persist_error = ''
         self.collect_error = ''
+        self.sample_initialized = False
+        self.last_poll_failure = ''
         self.queue = queue.Queue()
         self.stop = threading.Event()
         self.token = secrets.token_urlsafe(32)
@@ -265,7 +267,8 @@ class Monitor:
         self.logs = QueryLog(self.dir/'queries.sqlite3')
         self.load()
         self.gc = GCEngine(self,NativeGC(discover,geometry_for),atomic_json,now)
-        self.logs.add('gc','info','','运行内核修复状态自动检测',self.gc.ops.safety())
+        safety=self.gc.ops.safety()
+        self.logs.add('gc','info','','内核修复状态：'+safety.get('label','未确认'),safety)
 
     def load(self):
         for name in ('settings', 'history', 'disk-order'):
@@ -329,7 +332,7 @@ class Monitor:
             atomic_json(self.dir / 'settings.json', {'interval': value})
             with self.lock:
                 self.settings = {'interval': value}
-        self.logs.add('settings', 'success', '', '地图刷新频率已更新', {'interval_seconds':value})
+        self.logs.add('settings', 'success', '', '地图自动刷新已关闭' if not value else '地图自动刷新间隔已设为 %d 分钟' % (value//60), {'interval_seconds':value})
 
     def event(self, disk, typ, **fields):
         self.history.append(dict(id=secrets.token_hex(8), disk_id=disk['id'], device=disk['device'],
@@ -353,6 +356,7 @@ class Monitor:
         save = False
         alive = set()
         with self.lock:
+            old_disks = self.disks
             updated = {}
             for disk in found:
                 key = disk['id']
@@ -375,9 +379,15 @@ class Monitor:
                             self.event(disk, typ, from_at=previous['at'], to_at=sampled, delta=delta,
                                        valid_before=previous['stats'].get('valid_blocks'), valid_after=s.get('valid_blocks'))
                             disk['activity'] = 'recent'
+                            self.logs.add('stats', 'info', key,
+                                          '回收计数变化：GC %d 次，处理计数 +%d 段（不等于释放空间）' % (delta['gc_calls'] or 0, delta['reclaimed_segments'] or 0),
+                                          dict(disk_label=disk['label'], device=disk['device'], delta=delta,
+                                               from_at=previous['at'], to_at=sampled, raw_statistics=raw_status))
                             save = True
                     else:
                         self.event(disk, 'baseline', note='挂载时间或计数变化，重新建立基线')
+                        self.logs.add('stats', 'info', key, '统计计数重置，重新建立采样基线',
+                                      dict(disk_label=disk['label'], device=disk['device']))
                         save = True
                 elif s:
                     self.event(disk, 'baseline', note='开始采样；之前的整理过程不可追溯')
@@ -397,12 +407,55 @@ class Monitor:
                 self.maps.pop(key, None)
             self.disks = updated
             self.collect_error = ''
+            if not self.sample_initialized:
+                self.logs.add('stats', 'info', '', '服务启动检测：发现 %d 块 HM-SMR 硬盘%s' % (
+                    len(updated), ' · '+ '、'.join(d['label'] for d in updated.values()) if updated else ''),
+                    dict(devices=found, queried_at=sampled))
+                self.sample_initialized = True
+            else:
+                for key in old_disks.keys()-updated.keys():
+                    d=old_disks[key]
+                    self.logs.add('stats','warning',key,'硬盘已离线或不再可识别',dict(disk_label=d['label'],device=d['device']))
+                for key, d in updated.items():
+                    old=old_disks.get(key)
+                    fields=('device','label','mounts','filesystem','session_inode','background_gc')
+                    changes={field:dict(before=old.get(field),after=d.get(field)) for field in fields
+                             if old and old.get(field)!=d.get(field)}
+                    if old is None or changes:
+                        self.logs.add('stats','info',key,'硬盘已接入' if old is None else '硬盘挂载或设备状态变化',
+                                      dict(disk_label=d['label'],device=d['device'],changes=changes,mounts=d.get('mounts',[])))
+            for key,d in updated.items():
+                old=old_disks.get(key,{})
+                error=d['stats_error'] if d.get('has_f2fs',True) else ''
+                old_error=old.get('stats_error','') if old.get('has_f2fs',True) else ''
+                if error and error!=old_error:
+                    self.logs.add('stats','warning',key,'回收统计读取失败：'+error,
+                                  dict(disk_label=d['label'],device=d['device'],error=error,source=status_path,raw_statistics=raw_status))
+                elif old_error and not error:
+                    self.logs.add('stats','success',key,'回收统计读取已恢复',dict(disk_label=d['label'],device=d['device']))
+                current_stats=d.get('stats') or {}
+                old_stats=old.get('stats') or {}
+                health=(current_stats.get('checkpoint_health'),current_stats.get('unsafe_flags',[]))
+                old_health=(old_stats.get('checkpoint_health'),old_stats.get('unsafe_flags',[]))
+                unhealthy=bool(current_stats) and (health[0]!='Good' or bool(health[1]))
+                old_unhealthy=bool(old_stats) and (old_health[0]!='Good' or bool(old_health[1]))
+                if unhealthy and health!=old_health:
+                    message='检查点状态 %s%s' % (health[0], '；标记 '+', '.join(health[1]) if health[1] else '')
+                    self.logs.add('stats','error',key,'文件系统状态异常：'+message,
+                                  dict(disk_label=d['label'],device=d['device'],statistics=current_stats,raw_statistics=raw_status))
+                elif current_stats and old_unhealthy and not unhealthy:
+                    self.logs.add('stats','success',key,'文件系统检查点状态已恢复正常',dict(disk_label=d['label'],device=d['device']))
+            if self.last_poll_failure:
+                self.logs.add('stats','success','','硬盘采样已恢复',dict(previous_error=self.last_poll_failure))
+                self.last_poll_failure = ''
         if save:
             self.save_history()
-        self.logs.add('stats', 'warning' if status_error else 'success', '',
-                      '回收统计查询：%d 块 HM-SMR 硬盘' % len(found),
-                      {'queried_at':sampled, 'source':status_path, 'error':status_error,
-                       'devices':found, 'parsed_statistics':stats, 'raw_statistics':raw_status})
+
+    def log_poll_failure(self, error):
+        message=str(error)
+        if message != self.last_poll_failure:
+            self.logs.add('stats','error','','硬盘采样失败：'+message,dict(error=message))
+            self.last_poll_failure=message
 
     def request_map(self, key, reason='manual'):
         with self.lock:
@@ -423,7 +476,7 @@ class Monitor:
             self.jobs[key] = job
             self.last_attempt[key] = time.monotonic()
             self.queue.put((key, dict(disk)))
-            self.logs.add('refresh', 'success', key, '地图刷新已排队', {'device':disk['device'],'reason':reason})
+            self.logs.add('refresh', 'info', key, ('手动' if reason=='manual' else '自动')+'刷新地图已排队', {'disk_label':disk['label'],'device':disk['device'],'reason':reason})
             return dict(job)
 
     def progress(self, key, **value):
@@ -449,8 +502,8 @@ class Monitor:
                                      duration=round(time.monotonic()-t0, 1), summary=summary(rows),
                                      cells=buckets(rows), rows=rows, geometry={}, scope='physical')
                 self.jobs[key].update(state='done', progress=100, stage='刷新完成（仅物理区域状态）', finished_at=now())
-            self.logs.add('map', 'success', key, '物理区域查询完成',
-                          {'device':disk['device'],'duration_seconds':round(time.monotonic()-t0,1),
+            self.logs.add('map', 'success', key, '物理区域查询完成：%d 个 Zone，耗时 %.1f 秒' % (len(rows),time.monotonic()-t0),
+                          {'disk_label':disk['label'],'device':disk['device'],'duration_seconds':round(time.monotonic()-t0,1),
                            'scope':'physical','summary':summary(rows),'zones':rows})
             return
         self.progress(key, state='running', progress=1, stage='读取文件系统布局')
@@ -488,8 +541,8 @@ class Monitor:
         with self.lock:
             self.maps[key] = snap
             self.jobs[key].update(state='done', progress=100, stage='刷新完成', finished_at=now())
-        self.logs.add('map', 'success', key, 'F2FS 区域地图查询完成',
-                      {'device':disk['device'],'geometry':geometry,'summary':snap['summary'],
+        self.logs.add('map', 'success', key, 'F2FS 地图刷新完成：%d 个 Zone，%d 个空区，耗时 %.1f 秒' % (len(rows),snap['summary']['empty_zones'],snap['duration']),
+                      {'disk_label':disk['label'],'device':disk['device'],'geometry':geometry,'summary':snap['summary'],
                        'duration_seconds':snap['duration'],'sampled_at':snap['sampled_at'],
                        'note':'非原子快照；无效空间属于估算','zones':rows})
 
@@ -505,7 +558,7 @@ class Monitor:
             except Exception as e:
                 logging.exception('区域地图采集失败')
                 self.progress(key, state='error', stage='刷新失败', error=str(e), finished_at=now())
-                self.logs.add('map', 'error', key, '区域地图查询失败', {'device':disk['device'],'error':str(e)})
+                self.logs.add('map', 'error', key, '区域地图刷新失败：'+str(e), {'disk_label':disk['label'],'device':disk['device'],'error':str(e)})
             finally:
                 self.queue.task_done()
 
@@ -525,14 +578,15 @@ class Monitor:
                     with contextlib.suppress(ValueError):
                         self.request_map(key, 'auto')
             except Exception as e:
-                logging.exception('采样失败')
+                if str(e)!=self.last_poll_failure:
+                    logging.exception('采样失败')
                 with self.lock:
                     self.collect_error = str(e)
                     for d in self.disks.values():
                         d['activity'] = 'unknown'
                         d['stats_error'] = '本轮采样失败，以下为上次数据'
                     self.previous.clear()
-                self.logs.add('stats', 'error', '', '回收统计采样失败', {'error':str(e)})
+                self.log_poll_failure(e)
             self.stop.wait(max(0.1, 10-(time.monotonic()-started)))
 
     def view(self):
@@ -561,8 +615,9 @@ class Monitor:
             rows = [r for r in snap['rows'] if first <= r['index'] <= last and
                     (state_filter == 'all' or r['state'] == state_filter or (state_filter == 'current' and r['current']))]
             result = dict(total=len(rows), rows=rows[offset:offset+80], sampled_at=snap['sampled_at'])
-        self.logs.add('regions', 'success', key, '区域详情查询完成',
-                      {'first':first,'last':last,'offset':offset,'filter':state_filter,**result})
+        self.logs.add('regions', 'success', key, '查看 Zone %d–%d：匹配 %d 个区域' % (first,last,result['total']),
+                      {'disk_label':self.disks.get(key,{}).get('label',''),'device':self.disks.get(key,{}).get('device',''),
+                       'first':first,'last':last,'offset':offset,'filter':state_filter,**result})
         return result
 
 
@@ -589,6 +644,17 @@ class QueryLog:
         if self.db is None:
             return
         try:
+            if kind=='gc' and detail.get('started_at') and detail.get('finished_at'):
+                try:
+                    duration=max(0,(datetime.datetime.fromisoformat(detail['finished_at'])-datetime.datetime.fromisoformat(detail['started_at'])).total_seconds())
+                    detail=dict(detail,duration_seconds=round(duration,1))
+                    title+='（耗时 %.1f 秒）' % duration
+                except (ValueError,TypeError):pass
+            device=detail.get('device','')
+            label=detail.get('disk_label') or (detail.get('label','') if disk else '')
+            identity=('%s（%s）' % (label,device)) if label and device and label!=device else label or device
+            if disk and identity:
+                title=identity+' · '+title
             payload = zlib.compress(json.dumps(detail,ensure_ascii=False,separators=(',',':')).encode(),6)
             with self.lock:
                 self.db.execute('INSERT INTO logs(at,kind,level,disk,title,payload) VALUES(?,?,?,?,?,?)',
@@ -604,7 +670,13 @@ class QueryLog:
     def list(self, kind='all', offset=0):
         if self.db is None:
             raise ValueError(self.error or '查询日志不可用')
-        where, params = ('', []) if kind == 'all' else (' WHERE kind=?', [kind])
+        # Keep legacy samples in the database, but omit repetitive successful
+        # count-only records from the user-facing event list.
+        where=" WHERE NOT (kind='stats' AND level='success' AND disk='' AND title GLOB '回收统计查询：[0-9]* 块 HM-SMR 硬盘')"
+        params=[]
+        if kind != 'all':
+            where+=' AND kind=?'
+            params.append(kind)
         with self.lock:
             count = self.db.execute('SELECT COUNT(*) FROM logs'+where,params).fetchone()[0]
             rows = self.db.execute('SELECT id,at,kind,level,disk,title FROM logs'+where+' ORDER BY id DESC LIMIT 50 OFFSET ?',params+[offset]).fetchall()
@@ -768,7 +840,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.respond(200, (self.server.www / path.lstrip('/')).read_bytes(), types[path])
         except (ValueError, TypeError, KeyError, UnicodeError) as e:
             if not path.startswith('/api/logs'):
-                monitor.logs.add('api','error','','查询请求失败',{'path':path,'error':str(e)})
+                monitor.logs.add('api','error','','请求失败：'+str(e),{'path':path,'error':str(e)})
             return self.respond(400, {'error': str(e)})
         except (OSError, sqlite3.Error, zlib.error):
             logging.exception('接口失败')
