@@ -39,6 +39,11 @@ if version.encode() not in binary:
     raise SystemExit('服务二进制中未找到当前版本，请重新构建。')
 
 def add_tree(archive, directory, name):
+    if name == 'wizard' and not directory.exists():
+        entry = tarfile.TarInfo(name)
+        entry.type, entry.mode = tarfile.DIRTYPE, 0o755
+        archive.addfile(entry)
+        return
     for path in [directory, *sorted(directory.rglob('*'))]:
         relative = path.relative_to(directory)
         if any(p in {'__pycache__', 'dev-data'} for p in relative.parts) or path.name == '.DS_Store' or path.suffix == '.pyc':

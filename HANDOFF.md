@@ -59,7 +59,7 @@ python3 scripts/package_source.py
 
 `check.sh` 包含 Python 单元测试、JS 语法和交互回归、生命周期 shell 检查、Go vet 及 race 测试。最新改动增加了硬盘范围/公共范围/跨页/错盘详情和导出/离线历史/请求乱序/动态下拉选项的回归检查。
 
-fnpack 不可用时，按 docs/BUILD.md 使用 `scripts/repack_fpk.py --base <已有未签名包>`。它已纳入源码，不依赖临时目录中的旧脚本。始终先交叉编译当前 Linux amd64 服务端，再打包。不能将本地自动检查或重打包成功表述为实机安装、挂载、真实整理均已验证。
+fnpack 不可用时，按 docs/BUILD.md 使用 `scripts/repack_fpk.py --base <已有未签名包>`。它已纳入源码，不依赖临时目录中的旧脚本。始终先交叉编译当前 Linux amd64 服务端，再打包。Git 不保存空 wizard 目录，备选打包脚本会在目录缺失时生成对应的空目录条目。不能将本地自动检查或重打包成功表述为实机安装、挂载、真实整理均已验证。
 
 ## 发布与交付约定
 

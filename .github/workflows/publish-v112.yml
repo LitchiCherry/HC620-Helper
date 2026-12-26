@@ -24,7 +24,7 @@ jobs:
         run: |
           python3 scripts/sync_notices.py
           ./scripts/check.sh
-          mkdir -p app/server/bin
+          mkdir -p app/server/bin wizard
           cd app/server
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags '-s -w' -o bin/automount-server .
       - name: Build unsigned package using existing Release baseline
