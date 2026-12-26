@@ -203,7 +203,7 @@ async function saveDiskOrder(visible) {
   } catch(e) {data.disk_order=previous;toast('排序保存失败，已恢复原顺序：'+e.message);}
   finally {diskOrderSaving=false;$('disks').removeAttribute('aria-busy');render();}
 }
-$('disks').addEventListener('click',e=>{if(diskDragging || diskOrderSaving || Date.now()<suppressDiskClickUntil)return;const el=e.target.closest('[data-disk]');if(!el)return;selected=el.dataset.disk;historyOffset=0;mapSignature='';render();if(page==='history')loadHistory();});
+$('disks').addEventListener('click',e=>{if(diskDragging || diskOrderSaving || Date.now()<suppressDiskClickUntil)return;const el=e.target.closest('[data-disk]');if(!el)return;selected=el.dataset.disk;historyOffset=0;logScope=selected;logOffset=0;mapSignature='';render();if(page==='history')loadHistory();if(page==='logs')loadLogs();});
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>switchPage(b.dataset.page)));
 $('allHistory').addEventListener('click',()=>switchPage('history'));
 $('interval').addEventListener('change',async()=>{const value=Number($('interval').value);$('interval').disabled=true;try{await request('/settings',{method:'POST',body:JSON.stringify({interval:value})});data.settings.interval=value;toast(value?'已保存，关闭窗口后仍会自动刷新':'已切换为手动刷新');await load();}catch(e){toast(e.message);$('interval').value=String(data.settings.interval);}finally{$('interval').disabled=false;window.ZoneSelect?.sync();}});
@@ -236,12 +236,45 @@ function logSummary(entry) {
   if(d.first!==undefined)lines.push('区域范围：Zone '+d.first+'–'+d.last+'；匹配 '+fmt(d.total)+' 个');
   return lines.join('\n');
 }
-async function loadLogs(){try{const res=await request('/logs?'+new URLSearchParams({kind:$('logFilter').value,offset:logOffset}));logTotal=res.total;$('logList').innerHTML=res.rows.length?`<div class="table-wrap"><table><thead><tr><th>时间</th><th>事件与结果</th><th>状态</th><th></th></tr></thead><tbody>${res.rows.map(r=>`<tr><td>${clock(r.at,true)}</td><td>${escapeHTML(r.title)}</td><td><span class="pill">${({success:'成功',warning:'需检查',error:'失败',info:'信息'})[r.level]||escapeHTML(r.level)}</span></td><td><button class="text-button" data-log="${Number(r.id)}">详情 →</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="no-record">尚无服务事件。</div>';$('logPage').textContent=`${Math.floor(logOffset/50)+1} / ${Math.max(1,Math.ceil(logTotal/50))} · 共 ${logTotal} 条`;$('logPrev').disabled=logOffset===0;$('logNext').disabled=logOffset+50>=logTotal;}catch(e){toast(e.message);}}
+let logScope=null, logRequestSerial=0, logKnownDisks=[];
+function logScopeParams(scope=logScope) {
+  if(scope==='__all__')return {};
+  return {disk_id:scope==='__service__'?'':scope};
+}
+function syncLogDisks(options=logKnownDisks) {
+  logKnownDisks=options;
+  const disks=new Map(options.map(d=>[d.id,d.label]));
+  for(const d of data?.disks||[])disks.set(d.id,`${d.label} · ${d.device}`);
+  if(logScope && !['__all__','__service__'].includes(logScope) && !disks.has(logScope))disks.set(logScope,'历史硬盘 · '+logScope);
+  const choices=[['__all__','全部硬盘与服务'],['__service__','公共服务'],...disks];
+  const html=choices.map(([id,label])=>`<option value="${escapeHTML(id)}">${escapeHTML(label)}</option>`).join('');
+  const select=$('logDiskFilter');
+  if(select.innerHTML!==html)select.innerHTML=html;
+  select.value=logScope;
+  window.ZoneSelect?.sync();
+}
+async function loadLogs(){
+  if(logScope===null)logScope=selected||'__service__';
+  const serial=++logRequestSerial,scope=logScope,offset=logOffset,kind=$('logFilter').value;
+  syncLogDisks();
+  $('logList').innerHTML='<div class="no-record">正在读取所选范围的日志…</div>';
+  $('logPrev').disabled=true;$('logNext').disabled=true;
+  try{
+    const res=await request('/logs?'+new URLSearchParams({kind,offset,...logScopeParams(scope)}));
+    if(serial!==logRequestSerial || scope!==logScope || offset!==logOffset || kind!==$('logFilter').value)return;
+    syncLogDisks(res.disk_options||[]);logTotal=res.total;
+    if(logOffset && logOffset>=logTotal){logOffset=Math.max(0,Math.floor((logTotal-1)/50)*50);return loadLogs();}
+    $('logList').innerHTML=res.rows.length?`<div class="table-wrap"><table><thead><tr><th>时间</th><th>事件与结果</th><th>状态</th><th></th></tr></thead><tbody>${res.rows.map(r=>`<tr><td>${clock(r.at,true)}</td><td>${escapeHTML(r.title)}</td><td><span class="pill">${({success:'成功',warning:'需检查',error:'失败',info:'信息'})[r.level]||escapeHTML(r.level)}</span></td><td><button class="text-button" data-log="${Number(r.id)}">详情 →</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="no-record">所选范围暂无服务事件。</div>';
+    $('logPage').textContent=`${Math.floor(logOffset/50)+1} / ${Math.max(1,Math.ceil(logTotal/50))} · 共 ${logTotal} 条`;
+    $('logPrev').disabled=logOffset===0;$('logNext').disabled=logOffset+50>=logTotal;
+  }catch(e){if(serial===logRequestSerial){$('logList').innerHTML=`<div class="notice warning">日志读取失败：${escapeHTML(e.message)}</div>`;$('logPage').textContent='读取失败';}}
+}
+$('logDiskFilter').addEventListener('change',()=>{logScope=$('logDiskFilter').value;logOffset=0;$('logDetail').close();loadLogs();});
 $('reloadLogs').addEventListener('click',loadLogs);
 $('logFilter').addEventListener('change',()=>{logOffset=0;loadLogs();});
 $('logPrev').addEventListener('click',()=>{logOffset=Math.max(0,logOffset-50);loadLogs();});
 $('logNext').addEventListener('click',()=>{logOffset+=50;loadLogs();});
-$('logList').addEventListener('click',async e=>{const b=e.target.closest('[data-log]');if(!b)return;try{const entry=await request('/logs/detail?id='+b.dataset.log);$('logTitle').textContent=entry.title;$('logTime').textContent=`${clock(entry.at,true)} · ${entry.kind} · ${entry.level}`;const raw=entry.detail.raw_statistics;const parsed={...entry.detail};delete parsed.raw_statistics;$('logResult').textContent=logSummary(entry);$('logTechnical').textContent=JSON.stringify(parsed,null,2);$('rawTitle').hidden=!raw;$('logRaw').hidden=!raw;$('logRaw').textContent=raw||'';$('exportLog').href=API+'/logs/export?id='+Number(entry.id);$('logDetail').showModal();}catch(err){toast(err.message);}});
+$('logList').addEventListener('click',async e=>{const b=e.target.closest('[data-log]');if(!b)return;try{const scope=logScope;const entry=await request('/logs/detail?'+new URLSearchParams({id:b.dataset.log,...logScopeParams(scope)}));if(scope!==logScope)return;$('logTitle').textContent=entry.title;$('logTime').textContent=`${clock(entry.at,true)} · ${entry.kind} · ${entry.level}`;const raw=entry.detail.raw_statistics;const parsed={...entry.detail};delete parsed.raw_statistics;$('logResult').textContent=logSummary(entry);$('logTechnical').textContent=JSON.stringify(parsed,null,2);$('rawTitle').hidden=!raw;$('logRaw').hidden=!raw;$('logRaw').textContent=raw||'';$('exportLog').href=API+'/logs/export?'+new URLSearchParams({id:Number(entry.id),...logScopeParams(scope)});$('logDetail').showModal();}catch(err){toast(err.message);}});
 $('closeLog').addEventListener('click',()=>$('logDetail').close());
 $('gcDisk').addEventListener('click',()=>openGC('disk'));
 $('detailRows').addEventListener('change',e=>{const el=e.target.closest('[data-select-zone]');if(!el)return;const n=Number(el.dataset.selectZone);if(el.checked){if(regionSelection.size>=256){el.checked=false;toast('每批最多选择 256 个 Zone');return;}regionSelection.add(n);}else regionSelection.delete(n);updateRegionSelection();});

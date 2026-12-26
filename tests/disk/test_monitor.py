@@ -245,6 +245,31 @@ class MonitorTests(unittest.TestCase):
         self.m.logs.add('stats','warning','','回收统计查询：2 块 HM-SMR 硬盘',{'error':'old error'})
         self.assertEqual(self.m.logs.list('stats')['total'],1)
 
+    def test_log_disk_scope_pagination_and_offline_options(self):
+        for n in range(55):
+            self.m.logs.add('stats','info','disk1','disk one event',{'disk_label':'1-Ext','device':'/dev/sdb','n':n})
+        for n in range(3):
+            self.m.logs.add('stats','info','disk2','disk two event',{'disk_label':'2-Ext','device':'/dev/sdd'})
+        self.m.logs.add('stats','info','','public event',{})
+        first=self.m.logs.list('stats',disk='disk1')
+        self.assertEqual(first['total'],55)
+        self.assertEqual(len(first['rows']),50)
+        self.assertEqual({r['disk'] for r in first['rows']},{'disk1'})
+        self.assertEqual(len(self.m.logs.list('stats',50,'disk1')['rows']),5)
+        self.assertEqual(self.m.logs.list('stats',disk='disk2')['total'],3)
+        self.assertEqual(self.m.logs.list('stats',disk='')['total'],1)
+        self.assertEqual(self.m.logs.list('stats')['total'],59)
+        self.assertEqual(self.m.logs.list('stats',disk="disk1' OR 1=1 --")['total'],0)
+        self.m.disks={}
+        self.assertEqual({d['id'] for d in first['disk_options']},{'disk1','disk2'})
+        self.assertIn('2-Ext',next(d['label'] for d in first['disk_options'] if d['id']=='disk2'))
+        ident=self.m.logs.list('stats',disk='disk2')['rows'][0]['id']
+        self.assertEqual(self.m.logs.detail(ident,disk='disk2')['disk'],'disk2')
+        for full in (False,True):
+            with self.assertRaises(ValueError):self.m.logs.detail(ident,full,'disk1')
+            with self.assertRaises(ValueError):self.m.logs.detail(ident,full,'')
+        self.assertEqual(self.m.logs.detail(ident,True)['disk'],'disk2')
+
     def test_settings_and_history_persist(self):
         self.m.set_interval(600)
         self.m.event(self.disk,'gc_attempt',delta={'gc_calls':1})
@@ -362,6 +387,20 @@ class HTTPTests(unittest.TestCase):
             self.assertEqual(exchange('POST','/app/hc620bind/disk/api/settings',{'interval':300})[0],403)
             self.assertEqual(exchange('POST','/app/hc620bind/disk/api/settings',{'interval':300},{'X-Zone-Token':monitor.token})[0],200)
             self.assertEqual(json.loads(exchange('GET','/app/hc620bind/disk/api/logs')[1])['total'],3)
+            monitor.logs.add('stats','info','disk1','one',{'disk_label':'1-Ext'})
+            monitor.logs.add('stats','info','disk2','two',{'disk_label':'2-Ext'})
+            scoped=json.loads(exchange('GET','/app/hc620bind/disk/api/logs?disk_id=disk2')[1])
+            self.assertEqual(scoped['total'],1)
+            ident=scoped['rows'][0]['id']
+            public=json.loads(exchange('GET','/app/hc620bind/disk/api/logs?disk_id=')[1])
+            self.assertTrue(all(r['disk']=='' for r in public['rows']))
+            for endpoint in ('detail','export'):
+                self.assertEqual(exchange('GET',f'/app/hc620bind/disk/api/logs/{endpoint}?id={ident}&disk_id=disk1')[0],400)
+                self.assertEqual(exchange('GET',f'/app/hc620bind/disk/api/logs/{endpoint}?id={ident}&disk_id=')[0],400)
+                code,payload=exchange('GET',f'/app/hc620bind/disk/api/logs/{endpoint}?id={ident}&disk_id=disk2')
+                self.assertEqual(code,200);self.assertEqual(json.loads(payload)['disk'],'disk2')
+            self.assertEqual(exchange('GET','/app/hc620bind/disk/api/logs?disk_id=%27')[0],400)
+
             body={'disk_id':'disk1','scope':'zone','zone':3390,'seconds':30}
             with patch.object(monitor.gc,'request',return_value={'id':'task1','state':'queued'}) as start:
                 self.assertEqual(exchange('POST','/app/hc620bind/disk/api/gc/start',body)[0],403)

@@ -23,7 +23,7 @@ with tarfile.open(package) as fpk:
         raise SystemExit('FPK 版本不匹配，先重新构建')
 
 root_files = ['README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'DEPENDENCIES.md',
-              'SECURITY.md', 'CONTRIBUTING.md', 'CHANGELOG.md', '.gitignore',
+              'SECURITY.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'HANDOFF.md', '.gitignore',
               'manifest', 'ICON.PNG', 'ICON_256.PNG']
 source = [root/name for name in root_files]
 for directory in ['app', 'cmd', 'config', 'wizard', 'scripts', 'tests', 'docs', 'licenses', 'screenshots', '.github']:

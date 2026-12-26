@@ -1,0 +1,60 @@
+name: Publish 1.0.12 from source
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/publish-v112.yml]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.13'
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.2'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test and compile current source
+        run: |
+          python3 scripts/sync_notices.py
+          ./scripts/check.sh
+          mkdir -p app/server/bin
+          cd app/server
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags '-s -w' -o bin/automount-server .
+      - name: Build unsigned package using existing Release baseline
+        run: |
+          curl --fail --location --retry 2 https://github.com/LitchiCherry/HC620-Helper/releases/download/v1.0.11/HC620-Helper-1.0.11-x86_64.fpk -o /tmp/hc620-baseline.fpk
+          echo "f8b5578d3639420d486c859af6aa3582c24429b8b1cdfd702f4b40327fcfe1ce  /tmp/hc620-baseline.fpk" | sha256sum -c -
+          python3 scripts/repack_fpk.py --base /tmp/hc620-baseline.fpk
+          rm .github/workflows/publish-v112.yml
+          python3 scripts/package_source.py
+      - name: Publish only Release attachments
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const crypto = require('crypto');
+            const repo = context.repo;
+            const checksums = fs.readFileSync('dist/SHA256SUMS.txt','utf8');
+            const names = ['HC620-Helper-1.0.12-x86_64.fpk','HC620-Helper-1.0.12-source.zip','SHA256SUMS.txt'];
+            for (const name of names.slice(0,2)) {
+              const data = fs.readFileSync('dist/'+name);
+              const sha = crypto.createHash('sha256').update(data).digest('hex');
+              if (!checksums.includes(sha+'  '+name)) throw new Error('Checksum mismatch: '+name);
+            }
+            const release = (await github.rest.repos.createRelease({
+              ...repo, tag_name:'v1.0.12',target_commitish:context.sha,name:'HC620 Helper 1.0.12',draft:true,
+              body:fs.readFileSync('docs/RELEASE-v1.0.12.md','utf8')
+            })).data;
+            for (const name of names) {
+              const data = fs.readFileSync('dist/'+name);
+              await github.rest.repos.uploadReleaseAsset({...repo,release_id:release.id,name,data,
+                headers:{'content-type':'application/octet-stream','content-length':data.length}});
+            }
+            await github.rest.repos.updateRelease({...repo,release_id:release.id,draft:false,make_latest:'true'});

@@ -118,3 +118,37 @@ test('log details explain result and duration without claiming reclaimed bytes',
  assert.match(value,/1-Ext · \/dev\/sdb/);assert.match(value,/耗时：60.0 秒/);
  assert.match(value,/未观测到 Zone 重置/);assert.match(value,/不等于释放空间/);
 });
+
+test('disk log scope reaches API and stale responses cannot replace a new selection',async()=>{
+ const vm=require('node:vm'),nodes={logFilter:{value:'all'},logDiskFilter:{innerHTML:'',value:'',addEventListener(){}},logList:{},logPage:{},logPrev:{},logNext:{}};
+ const pending=[],ctx=vm.createContext({$:id=>nodes[id],data:{disks:[{id:'disk1',label:'1-Ext',device:'/dev/sdb'},{id:'disk2',label:'2-Ext',device:'/dev/sdd'}]},selected:'disk1',logOffset:0,logTotal:0,window:{},URLSearchParams,escapeHTML:s=>s,clock:s=>s,request:url=>new Promise(resolve=>pending.push({url,resolve}))});
+ vm.runInContext(js.slice(js.indexOf('let logScope=null'),js.indexOf("$('logDiskFilter').addEventListener")),ctx);
+ const first=vm.runInContext('loadLogs()',ctx);
+ assert.equal(new URLSearchParams(pending[0].url.split('?')[1]).get('disk_id'),'disk1');
+ const second=vm.runInContext("logScope='disk2';loadLogs()",ctx);
+ pending[1].resolve({total:1,rows:[{id:2,at:'now',disk:'disk2',title:'second disk result',level:'info'}],disk_options:[{id:'offline',label:'Offline disk'}]});await second;
+ pending[0].resolve({total:1,rows:[{id:1,title:'stale first disk',level:'info'}]});await first;
+ assert.match(nodes.logList.innerHTML,/second disk result/);assert.doesNotMatch(nodes.logList.innerHTML,/stale first disk/);
+ assert.match(nodes.logDiskFilter.innerHTML,/Offline disk/);
+ assert.equal(vm.runInContext("new URLSearchParams(logScopeParams('__service__')).toString()",ctx),'disk_id=');
+ assert.equal(vm.runInContext("new URLSearchParams(logScopeParams('__all__')).toString()",ctx),'');
+});
+
+test('custom picker rebuilds its visible options when disks change',()=>{
+ const vm=require('node:vm');
+ const source=fs.readFileSync(path.join(root,'select.js'),'utf8');
+ class Element {
+  constructor(){this.children=[];this.attrs={};this.style={};this.classList={add(){},remove(){}};this.hidden=true;}
+  append(...items){this.children.push(...items)} replaceChildren(){this.children=[]}
+  setAttribute(k,v){this.attrs[k]=v} getAttribute(k){return this.attrs[k]} removeAttribute(k){delete this.attrs[k]}
+  insertAdjacentHTML(){} addEventListener(){} focus(){}
+ }
+ const ctx=vm.createContext({document:{createElement:()=>new Element()},MutationObserver:class{observe(){}},Event:class{},JSON,Array});
+ vm.runInContext(source.slice(source.indexOf('  const controls'),source.indexOf("  document.querySelectorAll('select')"))+'this.Picker=Picker;',ctx);
+ const select={id:'disk',selectedIndex:0,options:[{value:'service',textContent:'公共服务'}],get selectedOptions(){return [this.options[this.selectedIndex]]},before(){},getAttribute(){return ''},addEventListener(){},dispatchEvent(){}};
+ const picker=new ctx.Picker(select);assert.equal(picker.options.length,1);
+ select.options.push({value:'disk1',textContent:'1-Ext'},{value:'disk2',textContent:'2-Ext'});select.selectedIndex=2;picker.sync();
+ assert.equal(picker.options.length,3);assert.equal(picker.menu.children.length,3);assert.equal(picker.label.textContent,'2-Ext');
+ assert.equal(picker.options[2].attrs['aria-selected'],'true');
+ picker.choose(1);assert.equal(select.selectedIndex,1);assert.equal(picker.label.textContent,'1-Ext');
+});

@@ -667,7 +667,7 @@ class QueryLog:
             self.error = '查询日志保存失败：'+str(e)
             logging.exception('保存查询日志失败')
 
-    def list(self, kind='all', offset=0):
+    def list(self, kind='all', offset=0, disk=None):
         if self.db is None:
             raise ValueError(self.error or '查询日志不可用')
         # Keep legacy samples in the database, but omit repetitive successful
@@ -677,18 +677,28 @@ class QueryLog:
         if kind != 'all':
             where+=' AND kind=?'
             params.append(kind)
+        if disk is not None:
+            where+=' AND disk=?'
+            params.append(disk)
         with self.lock:
             count = self.db.execute('SELECT COUNT(*) FROM logs'+where,params).fetchone()[0]
             rows = self.db.execute('SELECT id,at,kind,level,disk,title FROM logs'+where+' ORDER BY id DESC LIMIT 50 OFFSET ?',params+[offset]).fetchall()
-        return {'total':count,'rows':[dict(zip(('id','at','kind','level','disk','title'),r)) for r in rows]}
+            historical=self.db.execute("SELECT disk,title FROM logs WHERE id IN (SELECT MAX(id) FROM logs WHERE disk<>'' GROUP BY disk) ORDER BY disk").fetchall()
+        return {'total':count,'rows':[dict(zip(('id','at','kind','level','disk','title'),r)) for r in rows],
+                'disk_options':[dict(id=d,label=t.split(' · ',1)[0] if ' · ' in t else d) for d,t in historical]}
 
-    def detail(self, ident, full=False):
+    def detail(self, ident, full=False, disk=None):
         if self.db is None:
             raise ValueError(self.error or '查询日志不可用')
         with self.lock:
-            row=self.db.execute('SELECT id,at,kind,level,disk,title,payload FROM logs WHERE id=?',(ident,)).fetchone()
+            sql='SELECT id,at,kind,level,disk,title,payload FROM logs WHERE id=?'
+            params=[ident]
+            if disk is not None:
+                sql+=' AND disk=?'
+                params.append(disk)
+            row=self.db.execute(sql,params).fetchone()
         if not row:
-            raise ValueError('此日志不存在或已超过保留数量')
+            raise ValueError('所选范围内没有此日志，或日志已超过保留数量')
         value=dict(zip(('id','at','kind','level','disk','title'),row[:6]))
         detail=json.loads(zlib.decompress(row[6]))
         if not full and 'zones' in detail:
@@ -821,15 +831,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 with monitor.lock:
                     return self.respond(200, list(reversed(monitor.history)))
             if path in ('/api/logs', '/api/logs/detail', '/api/logs/export'):
-                q=urllib.parse.parse_qs(parsed.query)
+                q=urllib.parse.parse_qs(parsed.query,keep_blank_values=True)
+                scope=q.get('disk_id',[None])[0]
+                if scope and not re.fullmatch(r'[A-Za-z0-9:_.-]{1,128}',scope):
+                    raise ValueError('硬盘日志范围无效')
                 if path == '/api/logs':
                     offset=int(q.get('offset',['0'])[0])
                     if not 0 <= offset <= 10000:
                         raise ValueError('页码不正确')
-                    return self.respond(200,monitor.logs.list(q.get('kind',['all'])[0],offset))
+                    return self.respond(200,monitor.logs.list(q.get('kind',['all'])[0],offset,scope))
                 ident=int(q.get('id',['0'])[0])
                 export=path.endswith('/export')
-                return self.respond(200,monitor.logs.detail(ident,export),attachment=('zonemonitor-query-%d.json'%ident) if export else None)
+                return self.respond(200,monitor.logs.detail(ident,export,scope),attachment=('zonemonitor-query-%d.json'%ident) if export else None)
             if path == '/':
                 path = '/index.html'
             types = {'/index.html':'text/html; charset=utf-8', '/app.js':'text/javascript; charset=utf-8',

@@ -23,9 +23,24 @@ GO_BIN=/absolute/path/to/go FNPACK_BIN=/absolute/path/to/fnpack ./scripts/build.
 
 工具已经在 PATH 时可直接执行 `./scripts/build.sh`。脚本会同步第三方声明和许可到关于页下载目录，交叉编译 `linux/amd64`，再调用 fnpack。产物：`hc620bind.fpk`。
 
-必须使用构建脚本：它通过临时目录打包，保留源码根目录 LICENSE，但不将该文件放到 FPK 根目录，避免触发 fnOS 的安装许可确认页。完整许可和第三方声明随应用放在 `www/licenses/`，打包后自动逐一校验。直接运行 `fnpack build -d .` 会重新带入根目录 LICENSE。
+优先使用构建脚本：它通过临时目录打包，保留源码根目录 LICENSE，但不将该文件放到 FPK 根目录，避免触发 fnOS 的安装许可确认页。完整许可和第三方声明随应用放在 `www/licenses/`，打包后自动逐一校验。直接运行 `fnpack build -d .` 会重新带入根目录 LICENSE。
 
-当前本地发布包使用 fnpack 1.2.3。其他版本请自行核验；未提供签名配置，不声称 FPK 已签名。升级 Go 时重新检查依赖图与许可证。
+现有 FPK 是未签名包。fnpack 1.3.3 在未配置开发者证书的环境会拒绝构建，不能将这种情况当作已经成功打包；也不能绕过 macOS 的安全拦截。升级 Go 时重新检查依赖图与许可证。
+
+### fnpack 不可用时的显式备选
+
+仅适用于已有、校验完整的未签名 HC620 Helper FPK。它使用相同的传统 FPK 容器结构，从当前源码重新生成，不是官方 fnpack 签名流程。不能用于签名包或其他应用；原包先备份。
+
+```bash
+# 在项目根目录执行，GO_BIN 指向可用的 Go 1.24.13。
+python3 scripts/sync_notices.py
+GO_BIN=/absolute/path/to/go ./scripts/check.sh
+(cd app/server && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 /absolute/path/to/go build -buildvcs=false -trimpath -ldflags '-s -w' -o bin/automount-server .)
+python3 scripts/repack_fpk.py --base hc620bind.fpk
+python3 scripts/package_source.py
+```
+
+备选脚本校验基线包、Linux amd64 二进制、应用内许可证及容器校验值，并原子替换本地 `hc620bind.fpk`。发布前仍应在真实 fnOS 上检查安装/升级；本地测试不代表已经完成实机验证。
 
 ## 准备 GitHub 材料
 

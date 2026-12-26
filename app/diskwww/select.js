@@ -34,10 +34,22 @@
       this.menu.setAttribute('popover', 'manual');
       this.menu.hidden = true;
       this.button.setAttribute('aria-controls', this.menu.id);
-      this.options = Array.from(select.options).map((option, index) => {
+      this.options=[];
+      this.rebuildOptions();
+      this.wrapper.append(this.button, this.menu);
+      this.button.addEventListener('click', () => this.menu.hidden ? this.open() : this.close());
+      this.button.addEventListener('keydown', event => this.keydown(event));
+      select.addEventListener('change', () => this.sync());
+      new MutationObserver(() => this.sync()).observe(select, {attributes:true,attributeFilter:['disabled'],childList:true,subtree:true,characterData:true});
+      this.sync();
+    }
+    rebuildOptions() {
+      if(opened===this)this.close();
+      this.menu.replaceChildren();
+      this.options = Array.from(this.select.options).map((option, index) => {
         const item = document.createElement('div');
         item.className = 'picker-option';
-        item.id = select.id + '-option-' + index;
+        item.id = this.select.id + '-option-' + index;
         item.setAttribute('role', 'option');
         const text = document.createElement('span');
         text.textContent = option.textContent;
@@ -49,14 +61,11 @@
         this.menu.append(item);
         return item;
       });
-      this.wrapper.append(this.button, this.menu);
-      this.button.addEventListener('click', () => this.menu.hidden ? this.open() : this.close());
-      this.button.addEventListener('keydown', event => this.keydown(event));
-      select.addEventListener('change', () => this.sync());
-      new MutationObserver(() => this.sync()).observe(select, {attributes:true,attributeFilter:['disabled']});
-      this.sync();
+      this.optionSignature=JSON.stringify(Array.from(this.select.options,o=>[o.value,o.textContent,o.disabled]));
     }
     sync() {
+      const signature=JSON.stringify(Array.from(this.select.options,o=>[o.value,o.textContent,o.disabled]));
+      if(signature!==this.optionSignature)this.rebuildOptions();
       this.label.textContent = this.select.selectedOptions[0]?.textContent || '';
       this.button.disabled = this.select.disabled;
       this.options.forEach((option, index) => option.setAttribute('aria-selected', String(index === this.select.selectedIndex)));
