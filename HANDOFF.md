@@ -49,7 +49,7 @@
 
 ## 构建和验证
 
-依赖：Go 1.24.13、Python 3.8+、Node 18+（推荐 22），标准打包使用 fnpack。无额外 npm/pip 运行依赖。
+依赖：Go 1.24.13、Python 3.8+、Node 18+（推荐 22），标准打包使用 fnpack。无额外 npm/pip 运行依赖。发布 CI 使用 ubuntu-24.04、Python 3.14.2；该 Python 版本目前没有 Ubuntu 26.04 的 setup-python 构建，不要在发布任务中直接使用 ubuntu-latest。
 
 ```bash
 GO_BIN=/absolute/path/to/go ./scripts/check.sh
