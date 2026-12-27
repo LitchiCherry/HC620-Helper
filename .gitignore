@@ -13,3 +13,10 @@ app/server/bin/
 .env.*
 config.json
 !app/ui/config
+
+# Local-only project and handoff documentation
+README.md
+HANDOFF.md
+DEVELOPMENT.md
+REVIEW.md
+AGENTS.md

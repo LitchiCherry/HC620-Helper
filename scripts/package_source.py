@@ -22,12 +22,14 @@ with tarfile.open(package) as fpk:
     if packed_version != version:
         raise SystemExit('FPK 版本不匹配，先重新构建')
 
-root_files = ['README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'DEPENDENCIES.md',
-              'SECURITY.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'HANDOFF.md', '.gitignore',
+root_files = ['LICENSE', 'THIRD_PARTY_NOTICES.md', 'DEPENDENCIES.md',
+              'SECURITY.md', 'CONTRIBUTING.md', 'CHANGELOG.md', '.gitignore',
               'manifest', 'ICON.PNG', 'ICON_256.PNG']
 source = [root/name for name in root_files]
 for directory in ['app', 'cmd', 'config', 'wizard', 'scripts', 'tests', 'docs', 'licenses', 'screenshots', '.github']:
     for file in sorted((root/directory).rglob('*')):
+        if file.name in {'README.md', 'HANDOFF.md', 'DEVELOPMENT.md', 'REVIEW.md', 'AGENTS.md'}:
+            continue
         if not file.is_file() or file.is_symlink():
             continue
         relative = file.relative_to(root)
@@ -52,6 +54,8 @@ if notes.exists():
     shutil.copyfile(notes, output/'RELEASE_NOTES.md')
 with zipfile.ZipFile(archive) as z:
     for name in z.namelist():
+        if Path(name).name in {'README.md', 'HANDOFF.md', 'DEVELOPMENT.md', 'REVIEW.md', 'AGENTS.md'}:
+            raise SystemExit('源码包包含仅限本地的文档：'+name)
         if name.endswith(('.py', '.js', '.go', '.sh', '.md', '.json', '.yml')):
             text = z.read(name).decode('utf-8')
             if re.search(('/'+'Users/[^/]+|'+'VE'+'GP148Y|'+'VF'+'GGY8XD|'+r'gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]+|-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----'), text):
