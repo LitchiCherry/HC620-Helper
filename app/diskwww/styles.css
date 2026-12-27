@@ -75,3 +75,5 @@ input,textarea { user-select:text;-webkit-user-select:text; }
 /* Preserve scrolling while hiding scrollbars, including embedded views. */
 * { scrollbar-width: none; -ms-overflow-style: none; }
 *::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
+.topbar .log-scope-card{flex:0 0 180px;min-width:180px;max-width:220px;cursor:pointer}

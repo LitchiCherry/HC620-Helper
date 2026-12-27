@@ -74,7 +74,7 @@ GO_BIN=/absolute/path/to/go ./scripts/build.sh
 
 ## 接手开发
 
-当前应用版本为 **1.0.12**。接手 agent 请先阅读 [HANDOFF.md](HANDOFF.md)，其中包含项目结构、日志筛选接口、已验证行为、构建与发布步骤，以及待实机检查的项目。
+当前应用版本为 **1.0.13**。接手 agent 请先阅读 [HANDOFF.md](HANDOFF.md)，其中包含项目结构、日志筛选接口、已验证行为、构建与发布步骤，以及待实机检查的项目。
 
 - 主要入口：`app/server/`（Go 网关及挂载）、`app/www/`（主窗口）、`app/diskserver/`（Python 整理服务）、`app/diskwww/`（整理界面）。
 - 验证：`./scripts/check.sh`；标准打包：`./scripts/build.sh`；整理发布文件：`python3 scripts/package_source.py`。
@@ -92,3 +92,5 @@ Go、Linux/F2FS、Python、fnOS、util-linux 和 fnpack 的关系分别列在 [T
 ## 反馈
 
 请在 Issues 提供应用版本、fnOS / 内核版本、操作步骤和脱敏日志。不要上传真实文件、密码、token、完整 config.json 或未经脱敏的日志。缺陷处理和提交约定见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+服务日志的范围统一由顶部卡片控制：在线硬盘、全部日志、公共服务及离线硬盘历史。下方仅保留日志类型筛选，切换范围会重置分页并丢弃旧请求响应。主题色保持不变。

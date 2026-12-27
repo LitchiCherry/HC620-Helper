@@ -41,7 +41,7 @@ function render(){
   if(d&&!d.supported)notes.push('此设备不属于第一版地图支持的整盘主机管理型 F2FS 布局，仍可查看可用统计。');
   if(d?.job?.state==='error')notes.push(`地图刷新失败：${d.job.error}。保留的地图属于上次采集结果。`);
   $('errors').innerHTML=notes.map(s=>`<div class="notice warning">${escapeHTML(s)}</div>`).join('');
-  $('disks').innerHTML=data.disks.map(x=>`<button draggable="false" title="拖动调整顺序，松开自动保存" class="disk ${x.id===selected?'selected':''}" data-disk="${escapeHTML(x.id)}"><img draggable="false" class="disk-icon" src="/app/hc620bind/disk/disk.svg?v=1.1.7" alt="" aria-hidden="true"><span><strong>${escapeHTML(x.label)} · ${escapeHTML(x.model.includes('HSH721414')?'HC620':x.model)}</strong><small>${escapeHTML(x.device)} · ${bytes(x.capacity)} · ${escapeHTML(x.filesystem||'F2FS')}</small></span><span class="disk-check">${x.id===selected?'●':'○'}</span></button>`).join('');
+  renderDiskChoices();
   if(!$('interval').matches(':focus'))$('interval').value=String(data.settings.interval);
   const interval=data.settings.interval;
   $('next').textContent=interval?`后台自动刷新 · 下次约 ${Math.max(1,Math.ceil((d?.next_refresh_seconds||0)/60))} 分钟后`:'手动模式：点击按钮才采集地图';
@@ -94,7 +94,7 @@ function historyTable(items){
     return `<tr><td>${escapeHTML(time)}</td><td><span class="pill">${escapeHTML(title)}</span></td><td>${delta?`${fmt(delta.reclaimed_segments)} segments`:'—'}</td><td>${delta?`${fmt(delta.gc_calls)}（后台 ${fmt(delta.gc_thread)}）`:'—'}</td><td>${escapeHTML(note)}${manual&&e.task?.batch_results?.length?`<details><summary>逐项结果</summary>${e.task.batch_results.map(x=>`<div>Zone ${x.zone} · ${escapeHTML(x.label)}</div>`).join('')}</details>`:''}${delta&&Number.isFinite(e.valid_before)&&Number.isFinite(e.valid_after)?`<div class="record-more">有效数据 ${bytes(e.valid_before*4096)} → ${bytes(e.valid_after*4096)}（含正常读写影响）</div>`:''}</td></tr>`;
   }).join('')}</tbody></table></div>`;
 }
-function switchPage(value){window.ZoneSelect?.close();page=value;for(const p of ['overview','history','logs'])$(p).hidden=p!==value;document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===value));$('pageTitle').textContent={overview:'磁盘整理',history:'整理记录',logs:'服务日志'}[value];window.parent.postMessage({type:'hm-disk-page',page:value},location.origin);if(value==='history')loadHistory();if(value==='logs')loadLogs();}
+function switchPage(value){window.ZoneSelect?.close();page=value;renderDiskChoices();$('kernelSafety').hidden=value==='logs';for(const p of ['overview','history','logs'])$(p).hidden=p!==value;document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===value));$('pageTitle').textContent={overview:'磁盘整理',history:'整理记录',logs:'服务日志'}[value];window.parent.postMessage({type:'hm-disk-page',page:value},location.origin);if(value==='history')loadHistory();if(value==='logs')loadLogs();}
 async function loadHistory(){try{historyData=await request('/history');renderHistory();}catch(e){toast(e.message);}}
 function renderHistory(){const filter=$('historyFilter').value;const rows=historyData.filter(e=>e.disk_id===selected&&(filter==='all'||(filter==='gc'?['gc_reclaimed','gc_attempt','manual_gc'].includes(e.kind):e.kind===filter)));historyOffset=Math.min(historyOffset,Math.max(0,Math.ceil(rows.length/20)-1)*20);$('historyList').innerHTML=historyTable(rows.slice(historyOffset,historyOffset+20));$('historyPage').textContent=`${Math.floor(historyOffset/20)+1} / ${Math.max(1,Math.ceil(rows.length/20))} · 共 ${rows.length} 条`;$('historyPrev').disabled=historyOffset===0;$('historyNext').disabled=historyOffset+20>=rows.length;}
 function knownBytes(value, complete){return (complete?'':'已知 ')+bytes(value);}
@@ -203,7 +203,7 @@ async function saveDiskOrder(visible) {
   } catch(e) {data.disk_order=previous;toast('排序保存失败，已恢复原顺序：'+e.message);}
   finally {diskOrderSaving=false;$('disks').removeAttribute('aria-busy');render();}
 }
-$('disks').addEventListener('click',e=>{if(diskDragging || diskOrderSaving || Date.now()<suppressDiskClickUntil)return;const el=e.target.closest('[data-disk]');if(!el)return;selected=el.dataset.disk;historyOffset=0;logScope=selected;logOffset=0;mapSignature='';render();if(page==='history')loadHistory();if(page==='logs')loadLogs();});
+$('disks').addEventListener('click',e=>{if(diskDragging || diskOrderSaving || Date.now()<suppressDiskClickUntil)return;const scope=e.target.closest('[data-log-scope]');if(page==='logs'&&scope){selectLogScope(scope.dataset.logScope);return;}const el=e.target.closest('[data-disk]');if(!el)return;if(page==='logs')$('logDetail').close();selected=el.dataset.disk;historyOffset=0;logScope=selected;logOffset=0;mapSignature='';render();if(page==='history')loadHistory();if(page==='logs')loadLogs();});
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>switchPage(b.dataset.page)));
 $('allHistory').addEventListener('click',()=>switchPage('history'));
 $('interval').addEventListener('change',async()=>{const value=Number($('interval').value);$('interval').disabled=true;try{await request('/settings',{method:'POST',body:JSON.stringify({interval:value})});data.settings.interval=value;toast(value?'已保存，关闭窗口后仍会自动刷新':'已切换为手动刷新');await load();}catch(e){toast(e.message);$('interval').value=String(data.settings.interval);}finally{$('interval').disabled=false;window.ZoneSelect?.sync();}});
@@ -241,17 +241,25 @@ function logScopeParams(scope=logScope) {
   if(scope==='__all__')return {};
   return {disk_id:scope==='__service__'?'':scope};
 }
+function renderDiskChoices() {
+  if(diskDragging || diskOrderSaving)return;
+  const scope=page==='logs'?(logScope??selected):selected;
+  const live=data?.disks||[];
+  let html=live.map(x=>`<button draggable="false" title="拖动调整顺序，松开自动保存" aria-pressed="${x.id===scope}" class="disk ${x.id===scope?'selected':''}" data-disk="${escapeHTML(x.id)}"><img draggable="false" class="disk-icon" src="/app/hc620bind/disk/disk.svg?v=1.1.7" alt="" aria-hidden="true"><span><strong>${escapeHTML(x.label)} · ${escapeHTML(String(x.model||'').includes('HSH721414')?'HC620':x.model)}</strong><small>${escapeHTML(x.device)} · ${bytes(x.capacity)} · ${escapeHTML(x.filesystem||'F2FS')}</small></span><span class="disk-check">${x.id===scope?'●':'○'}</span></button>`).join('');
+  if(page==='logs') {
+    const offline=new Map(logKnownDisks.filter(d=>!live.some(x=>x.id===d.id)).map(d=>[d.id,d.label]));
+    if(scope && !['__all__','__service__'].includes(scope) && !live.some(d=>d.id===scope) && !offline.has(scope))offline.set(scope,'历史硬盘');
+    const choices=[['__all__','全部日志','全部硬盘与公共服务'],['__service__','公共服务','服务运行事件'],...Array.from(offline,([id,label])=>[id,label,'已离线 · 历史日志'])];
+    html+=choices.map(([id,label,note])=>`<button draggable="false" class="disk log-scope-card ${id===scope?'selected':''}" data-log-scope="${escapeHTML(id)}" aria-pressed="${id===scope}"><span><strong>${escapeHTML(label)}</strong><small>${escapeHTML(note)}</small></span><span class="disk-check">${id===scope?'●':'○'}</span></button>`).join('');
+  }
+  $('disks').innerHTML=html;
+}
+function selectLogScope(scope) {
+  logScope=scope;logOffset=0;$('logDetail').close();renderDiskChoices();return loadLogs();
+}
 function syncLogDisks(options=logKnownDisks) {
   logKnownDisks=options;
-  const disks=new Map(options.map(d=>[d.id,d.label]));
-  for(const d of data?.disks||[])disks.set(d.id,`${d.label} · ${d.device}`);
-  if(logScope && !['__all__','__service__'].includes(logScope) && !disks.has(logScope))disks.set(logScope,'历史硬盘 · '+logScope);
-  const choices=[['__all__','全部硬盘与服务'],['__service__','公共服务'],...disks];
-  const html=choices.map(([id,label])=>`<option value="${escapeHTML(id)}">${escapeHTML(label)}</option>`).join('');
-  const select=$('logDiskFilter');
-  if(select.innerHTML!==html)select.innerHTML=html;
-  select.value=logScope;
-  window.ZoneSelect?.sync();
+  renderDiskChoices();
 }
 async function loadLogs(){
   if(logScope===null)logScope=selected||'__service__';
@@ -269,7 +277,6 @@ async function loadLogs(){
     $('logPrev').disabled=logOffset===0;$('logNext').disabled=logOffset+50>=logTotal;
   }catch(e){if(serial===logRequestSerial){$('logList').innerHTML=`<div class="notice warning">日志读取失败：${escapeHTML(e.message)}</div>`;$('logPage').textContent='读取失败';}}
 }
-$('logDiskFilter').addEventListener('change',()=>{logScope=$('logDiskFilter').value;logOffset=0;$('logDetail').close();loadLogs();});
 $('reloadLogs').addEventListener('click',loadLogs);
 $('logFilter').addEventListener('change',()=>{logOffset=0;loadLogs();});
 $('logPrev').addEventListener('click',()=>{logOffset=Math.max(0,logOffset-50);loadLogs();});

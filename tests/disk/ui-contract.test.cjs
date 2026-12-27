@@ -3,7 +3,7 @@ const root=path.resolve(__dirname,'../../app/diskwww');const html=fs.readFileSyn
 test('all referenced UI IDs exist',()=>{for(const match of js.matchAll(/\$\('([^']+)'\)/g))assert.ok(html.includes(`id="${match[1]}"`),match[1]);});
 test('all local assets use gateway absolute URLs',()=>{for(const match of html.matchAll(/(?:src|href)="([^"]+)"/g))assert.ok(match[1].startsWith('/app/hc620bind/disk/'),match[1]);});
 test('interval controls match requested choices',()=>{for(const value of ['0','300','600','1800','3600'])assert.ok(html.includes(`value="${value}"`));});
-test('safe escaping handles disk metadata',()=>{assert.ok(js.includes('escapeHTML(x.model'));assert.ok(js.includes('escapeHTML(e.message)'));assert.ok(js.includes('escapeHTML(x.id)'));});
+test('safe escaping handles disk metadata',()=>{assert.ok(js.includes("escapeHTML(String(x.model||'')"));assert.ok(js.includes('escapeHTML(e.message)'));assert.ok(js.includes('escapeHTML(x.id)'));});
 test('zone details distinguish valid percentage from reclaimable percentage',()=>{
  const vm=require('node:vm');const ctx={};vm.createContext(ctx);
  vm.runInContext(js.slice(0,js.indexOf("$('disks').addEventListener"))+ '\nthis.helpers={regionCapacity,zoneWriteHint};',ctx);
@@ -120,16 +120,16 @@ test('log details explain result and duration without claiming reclaimed bytes',
 });
 
 test('disk log scope reaches API and stale responses cannot replace a new selection',async()=>{
- const vm=require('node:vm'),nodes={logFilter:{value:'all'},logDiskFilter:{innerHTML:'',value:'',addEventListener(){}},logList:{},logPage:{},logPrev:{},logNext:{}};
- const pending=[],ctx=vm.createContext({$:id=>nodes[id],data:{disks:[{id:'disk1',label:'1-Ext',device:'/dev/sdb'},{id:'disk2',label:'2-Ext',device:'/dev/sdd'}]},selected:'disk1',logOffset:0,logTotal:0,window:{},URLSearchParams,escapeHTML:s=>s,clock:s=>s,request:url=>new Promise(resolve=>pending.push({url,resolve}))});
- vm.runInContext(js.slice(js.indexOf('let logScope=null'),js.indexOf("$('logDiskFilter').addEventListener")),ctx);
+ const vm=require('node:vm'),nodes={disks:{},logFilter:{value:'all'},logList:{},logPage:{},logPrev:{},logNext:{}};
+ const pending=[],ctx=vm.createContext({$:id=>nodes[id],data:{disks:[{id:'disk1',label:'1-Ext',device:'/dev/sdb'},{id:'disk2',label:'2-Ext',device:'/dev/sdd'}]},selected:'disk1',logOffset:0,logTotal:0,window:{},diskDragging:false,diskOrderSaving:false,page:'logs',bytes:()=>'',URLSearchParams,escapeHTML:s=>s,clock:s=>s,request:url=>new Promise(resolve=>pending.push({url,resolve}))});
+ vm.runInContext(js.slice(js.indexOf('let logScope=null'),js.indexOf("$('reloadLogs').addEventListener")),ctx);
  const first=vm.runInContext('loadLogs()',ctx);
  assert.equal(new URLSearchParams(pending[0].url.split('?')[1]).get('disk_id'),'disk1');
  const second=vm.runInContext("logScope='disk2';loadLogs()",ctx);
  pending[1].resolve({total:1,rows:[{id:2,at:'now',disk:'disk2',title:'second disk result',level:'info'}],disk_options:[{id:'offline',label:'Offline disk'}]});await second;
  pending[0].resolve({total:1,rows:[{id:1,title:'stale first disk',level:'info'}]});await first;
  assert.match(nodes.logList.innerHTML,/second disk result/);assert.doesNotMatch(nodes.logList.innerHTML,/stale first disk/);
- assert.match(nodes.logDiskFilter.innerHTML,/Offline disk/);
+ assert.equal(vm.runInContext('logKnownDisks[0].label',ctx),'Offline disk');
  assert.equal(vm.runInContext("new URLSearchParams(logScopeParams('__service__')).toString()",ctx),'disk_id=');
  assert.equal(vm.runInContext("new URLSearchParams(logScopeParams('__all__')).toString()",ctx),'');
 });
@@ -151,4 +151,20 @@ test('custom picker rebuilds its visible options when disks change',()=>{
  assert.equal(picker.options.length,3);assert.equal(picker.menu.children.length,3);assert.equal(picker.label.textContent,'2-Ext');
  assert.equal(picker.options[2].attrs['aria-selected'],'true');
  picker.choose(1);assert.equal(select.selectedIndex,1);assert.equal(picker.label.textContent,'1-Ext');
+});
+
+test('log scope is controlled only by upper cards, including offline history',()=>{
+ const vm=require('node:vm'),nodes={disks:{},logDetail:{close(){}}};
+ const ctx=vm.createContext({$:id=>nodes[id],diskDragging:false,diskOrderSaving:false,page:'logs',selected:'live',logScope:'offline',logOffset:50,logKnownDisks:[{id:'offline',label:'旧盘'}],data:{disks:[{id:'live',label:'在线盘',device:'/dev/sda',model:'HC620'}]},escapeHTML:s=>String(s??''),bytes:()=>'',loadLogs:()=>{}});
+ vm.runInContext(js.slice(js.indexOf('function renderDiskChoices()'),js.indexOf('function syncLogDisks(')),ctx);
+ vm.runInContext('renderDiskChoices()',ctx);
+ assert.match(nodes.disks.innerHTML,/data-log-scope="offline" aria-pressed="true"/);
+ assert.match(nodes.disks.innerHTML,/data-disk="live"/);
+ assert.equal((nodes.disks.innerHTML.match(/aria-pressed="true"/g)||[]).length,1);
+ assert.doesNotMatch(html,/logDiskFilter/);
+ vm.runInContext("selectLogScope('__service__')",ctx);
+ assert.equal(vm.runInContext('logOffset',ctx),0);
+ assert.match(nodes.disks.innerHTML,/data-log-scope="__service__" aria-pressed="true"/);
+ vm.runInContext("page='overview';renderDiskChoices()",ctx);
+ assert.doesNotMatch(nodes.disks.innerHTML,/data-log-scope/);
 });

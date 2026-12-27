@@ -1,6 +1,6 @@
 # HC620 Helper 接力开发说明
 
-更新日期：2026-12-26。目标版本：1.0.12。仓库：https://github.com/LitchiCherry/HC620-Helper 。
+更新日期：2026-12-27。目标版本：1.0.13。仓库：https://github.com/LitchiCherry/HC620-Helper 。
 
 ## 接手入口
 
@@ -84,10 +84,12 @@ fnpack 不可用时，按 docs/BUILD.md 使用 `scripts/repack_fpk.py --base <�
 
 ## 本次本地验证记录
 
-2026-12-26 已运行完整 check.sh 并通过 Python、前端交互、JS/shell 语法、Go vet/race 检查。已交叉编译 Linux amd64 服务端，使用经过校验的未签名 HC620 FPK 基线重新生成容器。版本 1.0.12 安装包 SHA256：
+2026-12-27 已运行完整 check.sh 并通过 Python、前端交互、JS/shell 语法、Go vet/race 检查。已交叉编译 Linux amd64 服务端，使用经过校验的未签名 HC620 FPK 基线重新生成容器。版本 1.0.13 安装包 SHA256：
 
 ```text
-d7fe8a8973e49696eef84601761dcd9878170c56746ee04f482180be264ad416
+edf91cc32e13fd6666104f7de8ef315a7c9d412f8247357d84f44e5239d17417
 ```
 
-此校验值对应本地安装包。CI 从源码重建后需核对 Releases 校验值；若跨环境产物不同，应明确说明，不能宣称字节一致。源码 ZIP 的校验值见 dist/SHA256SUMS.txt。交付时以 v1.0.12 Release 与远端 CI 的实际状态确认发布完成。真实 NAS 上的磁盘整理未在本次测试中执行。
+此校验值对应本地安装包。CI 从源码重建后需核对 Releases 校验值；若跨环境产物不同，应明确说明，不能宣称字节一致。源码 ZIP 的校验值见 dist/SHA256SUMS.txt。交付时以 v1.0.13 Release 与远端 CI 的实际状态确认发布完成。真实 NAS 上的磁盘整理未在本次测试中执行。
+
+服务日志的范围统一由顶部卡片控制：在线硬盘、全部日志、公共服务及离线硬盘历史。下方仅保留日志类型筛选，切换范围会重置分页并丢弃旧请求响应。主题色保持不变。

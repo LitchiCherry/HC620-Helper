@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	appVersion    = "1.0.12"
+	appVersion    = "1.0.13"
 	gatewayPrefix = "/app/hc620bind"
 	configVersion = 3
 )
