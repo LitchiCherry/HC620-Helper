@@ -1,0 +1,30 @@
+name: Clean historical releases
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/cleanup-releases.yml]
+permissions:
+  contents: write
+jobs:
+  cleanup:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify current release and remove approved historical releases
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const {owner,repo}=context.repo;
+            const keep=await github.rest.repos.getReleaseByTag({owner,repo,tag:'v1.0.13'});
+            if(keep.data.draft) throw new Error('Current release is not published');
+            const fpk=keep.data.assets.find(a=>a.name==='HC620-Helper-1.0.13-x86_64.fpk');
+            if(fpk?.digest!=='sha256:edf91cc32e13fd6666104f7de8ef315a7c9d412f8247357d84f44e5239d17417') throw new Error('Current installer verification failed');
+            const approved=[{"id":498389260,"tag":"v1.0.12"},{"id":480257151,"tag":"v1.0.11"},{"id":480235653,"tag":"v1.0.10"},{"id":480226409,"tag":"v1.0.9"},{"id":480115223,"tag":"v1.0.8"},{"id":480099823,"tag":"v1.0.7"},{"id":480094431,"tag":"v1.0.6"}];
+            for(const entry of approved) {
+              const release=await github.rest.repos.getRelease({owner,repo,release_id:entry.id});
+              if(release.data.tag_name!==entry.tag || entry.id===keep.data.id) throw new Error('Release identity changed');
+              await github.rest.repos.deleteRelease({owner,repo,release_id:entry.id});
+              core.info('Deleted '+entry.tag);
+            }
+            const remaining=await github.paginate(github.rest.repos.listReleases,{owner,repo,per_page:100});
+            if(remaining.length!==1 || remaining[0].id!==keep.data.id) throw new Error('Unexpected remaining releases; inspect without further deletion');
+            await core.summary.addHeading('Historical release cleanup').addRaw('Kept v1.0.13; deleted '+approved.map(r=>r.tag).join(', ')).write();
